@@ -9,7 +9,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$stopped = 0;" ^
   "$windows = Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'uvicorn main:app|npm run dev' };" ^
   "foreach ($w in $windows) { & taskkill.exe /PID $w.ProcessId /T /F *> $null; $stopped++ }" ^
-  "foreach ($port in 8000, 5173) {" ^
+  "foreach ($port in 8001, 5173, 5174) {" ^
   "  $ids = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique;" ^
   "  foreach ($id in $ids) {" ^
   "    if (Get-Process -Id $id -ErrorAction SilentlyContinue) { & taskkill.exe /PID $id /T /F *> $null; $stopped++ }" ^
@@ -17,7 +17,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  }" ^
   "}" ^
   "Start-Sleep -Seconds 2;" ^
-  "foreach ($port in 8000, 5173) { $name = @{8000='Backend (port 8000)'; 5173='Website (port 5173)'}[$port]; if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { Write-Host ('  ' + $name + ': still running - restart your computer if this persists') } else { Write-Host ('  ' + $name + ': stopped') } }" ^
+  "foreach ($port in 8001, 5173, 5174) { $name = @{8001='Backend (port 8001)'; 5173='Website (port 5173)'; 5174='Website (port 5174)'}[$port]; if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { Write-Host ('  ' + $name + ': still running - restart your computer if this persists') } else { Write-Host ('  ' + $name + ': stopped') } }" ^
   "if ($stopped -eq 0) { Write-Host '  (BlightVision was not running.)' }"
 
 echo.

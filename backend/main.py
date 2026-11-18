@@ -1,5 +1,5 @@
 """
-BlightVision FastAPI backend – serves the trained Random Forest classifier.
+BlightVision FastAPI backend – serves the trained Logistic Regression classifier.
 
     uvicorn main:app --reload --port 8000
 
@@ -44,7 +44,9 @@ ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 CORS_ORIGINS = [
     origin.strip().rstrip("/")
     for origin in os.getenv(
-        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,"
+        "http://localhost:5175,http://127.0.0.1:5175,http://localhost:4173,http://127.0.0.1:4173",
     ).split(",")
     if origin.strip()
 ]
@@ -61,7 +63,7 @@ predictor = Predictor()
 async def lifespan(_: FastAPI):
     # Load the model once at start-up so the first prediction is not slowed down.
     if predictor.is_available():
-        logger.info("Random Forest model %s loaded", predictor.model_version)
+        logger.info("Logistic Regression model %s loaded", predictor.model_version)
     else:
         logger.warning("No trained model available yet – run `python train_model.py`. %s", predictor.load_error or "")
     logger.info("CORS allowed origins: %s%s", ", ".join(CORS_ORIGINS), f" + regex {CORS_ORIGIN_REGEX}" if CORS_ORIGIN_REGEX else "")
@@ -71,7 +73,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="BlightVision API",
     version=API_VERSION,
-    description="Potato leaf Early Blight / Late Blight classification with a scikit-learn Random Forest.",
+    description="Potato leaf Early Blight / Late Blight classification with scikit-learn Logistic Regression.",
     lifespan=lifespan,
 )
 app.add_middleware(
@@ -107,7 +109,7 @@ def health() -> dict:
         "status": "ok",
         "api_version": API_VERSION,
         "model_available": available,
-        "model": "Random Forest",
+        "model": "Logistic Regression",
         "model_version": predictor.model_version if available else None,
         "evaluation_available": EVALUATION_PATH.exists(),
         "detail": None if available else (predictor.load_error or "No trained model found. Run `python train_model.py`."),

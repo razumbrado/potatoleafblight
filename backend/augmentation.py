@@ -3,7 +3,7 @@ Training-time data augmentation (applied to TRAINING images only, never to test 
 
 These transforms create realistic variations of the real training images (different zoom, angle,
 lighting and – for photos with a plain studio background – a natural blurred background), so the
-Random Forest learns lesion appearance rather than one particular way of taking the photo:
+Logistic Regression learns lesion appearance rather than one particular way of taking the photo:
 
   * random zoom / crop (close-ups of part of the leaf)
   * 90° rotations and flips

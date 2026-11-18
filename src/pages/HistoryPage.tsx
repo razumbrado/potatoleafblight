@@ -43,7 +43,7 @@ function ConfidenceMeter({ value }: { value: number }) {
   );
 }
 
-/** Which model produced the scan; legacy Teachable Machine rows are flagged so they are not read as Random Forest output. */
+/** Which model produced the scan; legacy Teachable Machine rows are flagged so they are not read as output of the current model. */
 function ModelTag({ scan }: { scan: ScanRecord }) {
   const model = describeScanModel(scan);
   return (

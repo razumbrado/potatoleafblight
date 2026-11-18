@@ -28,7 +28,7 @@ export function scansToCsv(scans: ScanRecord[]): string {
     (scan.confidence * 100).toFixed(2),
     (scan.early_blight_probability * 100).toFixed(2),
     (scan.late_blight_probability * 100).toFixed(2),
-    scan.model_version ? (scan.model_name ?? 'Random Forest') : 'Legacy (Teachable Machine)',
+    scan.model_version ? (scan.model_name ?? 'Logistic Regression') : 'Legacy (Teachable Machine)',
     scan.model_version ?? '',
     scan.image_path,
   ]);

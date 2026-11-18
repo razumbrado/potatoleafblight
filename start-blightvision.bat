@@ -19,16 +19,16 @@ if not exist "node_modules" (
   call npm install
 )
 
-rem 1. Backend (Python FastAPI + Random Forest) in its own window
-echo [1/3] Starting the Random Forest backend on http://localhost:8000 ...
-start "BlightVision Backend - do not close" /D "%~dp0backend" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8000"
+rem 1. Backend (Python FastAPI + Logistic Regression) in its own window
+echo [1/3] Starting the Logistic Regression backend on http://localhost:8001 ...
+start "BlightVision Backend - do not close" /D "%~dp0backend" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8001"
 
 rem 2. Wait until the backend answers (max ~60 seconds)
 echo [2/3] Waiting for the backend to be ready...
 set /a tries=0
 :wait_backend
 set /a tries+=1
-curl.exe -s -o nul http://localhost:8000/api/health && goto backend_ready
+curl.exe -s -o nul http://localhost:8001/api/health && goto backend_ready
 if %tries% geq 60 (
   echo [WARNING] The backend did not respond yet. Check the "BlightVision Backend" window for errors.
   goto start_frontend

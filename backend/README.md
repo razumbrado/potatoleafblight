@@ -1,6 +1,6 @@
-# BlightVision backend – Random Forest classifier (Python + FastAPI)
+# BlightVision backend – Logistic Regression classifier (Python + FastAPI)
 
-This folder holds the machine-learning side of BlightVision: a scikit-learn `RandomForestClassifier` that
+This folder holds the machine-learning side of BlightVision: a scikit-learn `LogisticRegression` that
 classifies potato leaf images as **Early Blight** or **Late Blight**, and a FastAPI server the React app calls.
 
 ```
@@ -9,7 +9,7 @@ backend/
     Early_Blight/          your Early Blight leaf images
     Late_Blight/           your Late Blight leaf images
   models/                  created by train_model.py
-    random_forest.joblib   trained model + feature configuration
+    logistic_regression.joblib   trained model + feature configuration
     evaluation.json        metrics from the held-out test split
     model_info.json        algorithm, hyperparameters, dataset, split
     cnn/efficientnet_b0.onnx  CNN feature extractor exported for ONNX Runtime
@@ -40,15 +40,12 @@ backend/
        the number of lesions, their size distribution, circularity and solidity.
 
    Large photos are first shrunk to at most 384 px on the longest side, identically in training and prediction.
-3. **Classification** – a Random Forest votes on the class; `predict_proba()` gives the probability for each class.
-   No feature scaling is used (trees do not need it). The Random Forest is the only part that is trained.
-4. **Probability calibration** – a Random Forest's raw `predict_proba` is the share of trees voting for a class,
-   which is systematically under-confident (in testing, raw "70–80 %" predictions were right ~97 % of the time).
-   `train_model.py` therefore wraps the forest in scikit-learn's `CalibratedClassifierCV` with **sigmoid (Platt)
-   scaling**, fitted on group-aware cross-validated predictions from the training split only. The reported
-   confidence is the calibrated `predict_proba()` of that Random Forest model. Use `--no-calibrate` to report raw
-   vote shares instead. The Model Evaluation page shows a *Confidence Reliability* table (how often predictions
-   in each confidence band were actually correct on the test split).
+3. **Feature scaling** – a `StandardScaler` (fitted on the training split only) puts every feature on the same
+   scale; it is saved inside the model pipeline so prediction uses exactly the same scaling.
+4. **Classification** – an L2-regularised **Logistic Regression** (`class_weight="balanced"`) computes the
+   probability of each class with the logistic (sigmoid) function; `predict_proba()` returns those probabilities.
+   The Logistic Regression is the only part that is trained. Because it is fitted by minimising log loss, its
+   probabilities need no separate calibration step.
 
 ### Dataset sources
 
@@ -68,7 +65,7 @@ sub-folder name becomes a "source", the split is stratified by class and source,
 shows test accuracy per source.
 
 The exact same feature code runs during training, testing and live prediction. The feature settings are saved
-inside `random_forest.joblib`, and the API refuses a model trained with an incompatible feature layout.
+inside `logistic_regression.joblib`, and the API refuses a model trained with an incompatible feature layout.
 
 ### Training safeguards
 
@@ -82,9 +79,8 @@ inside `random_forest.joblib`, and the API refuses a model trained with an incom
   Test images are never augmented for the reported metrics.
 - **Field-style stress test:** in addition to the normal test metrics, the script reports accuracy on simulated
   field-style versions of the *test* images. It is a robustness indicator, not a substitute for real field photos.
-- **Hyperparameter tuning only on the training split:** `RandomizedSearchCV` (10 candidates × 3 group-aware folds,
-  scored by macro F1) over `n_estimators`, `max_depth`, `min_samples_split`, `min_samples_leaf`, `max_features`.
-  Depth and leaf-size limits keep tree complexity in check.
+- **Hyperparameter tuning only on the training split:** `GridSearchCV` (7 values of the regularisation strength
+  `C` × 3 group-aware folds, scored by macro F1). Smaller `C` means stronger regularisation and less overfitting.
 - **The test split is used once**, for the final evaluation.
 - **Positive class** for binary precision / recall / F1 is **Late Blight** (the costlier disease to miss).
   Per-class and macro-averaged figures are reported as well.
@@ -126,11 +122,11 @@ reliable results use hundreds per class, photographed the way your users will ph
 ### 3. Train the model
 
 ```powershell
-python train_model.py              # with augmentation + hyperparameter search (roughly 20–40 minutes for 4,000 images on a laptop CPU)
-python train_model.py --no-tune    # faster: train once with default hyperparameters
+python train_model.py              # with augmentation + search over C (about 5 minutes for 2,000 images on a laptop CPU)
+python train_model.py --no-tune    # faster: train once with C = 0.01
 ```
 
-Options: `--dataset PATH`, `--output PATH`, `--n-iter 10`, `--cv 3`, `--augment 2` (0 = off), `--n-jobs -1`.
+Options: `--dataset PATH`, `--output PATH`, `--cv 3`, `--augment 2` (0 = off), `--n-jobs -1`.
 The script prints the classification report and confusion matrix, then writes the three files in `models/`.
 
 ### 4. Start the API
@@ -155,7 +151,7 @@ Make sure the root `.env` contains `VITE_API_BASE_URL=http://localhost:8000`, th
 
 ### 6. Test it
 
-- **Detection page** – the side card should say *Random Forest model ready*. Upload a leaf image and click
+- **Detection page** – the side card should say the model is ready. Upload a leaf image and click
   *Analyze Image*; the result shows the predicted disease, confidence and both class probabilities.
 - **Model Evaluation page** – shows the training / testing accuracy, precision, recall, F1, confusion matrix,
   classification report, dataset distribution and model information read from the API.
@@ -168,9 +164,9 @@ Make sure the root `.env` contains `VITE_API_BASE_URL=http://localhost:8000`, th
 
 1. Add, remove or fix images in `dataset/Early_Blight` and `dataset/Late_Blight`.
 2. Run `python train_model.py` again.
-3. That's it – the running API notices the new `random_forest.joblib` and uses it on the next request (no restart
+3. That's it – the running API notices the new `logistic_regression.joblib` and uses it on the next request (no restart
    needed). Click *Refresh* on the Model Evaluation page to see the new metrics. Each training run gets a new model
-   version (e.g. `RF-20261015-124145`), which is stored with every scan saved afterwards.
+   version (e.g. `LR-20261118-124145`), which is stored with every scan saved afterwards.
 
 ## Deploying the backend to Render (free)
 
@@ -182,7 +178,7 @@ EfficientNet-B0 from `models/cnn/efficientnet_b0.onnx` with **ONNX Runtime** (pe
 free 512 MB). Image preprocessing is shared code, so predictions are identical to local ones (verified on all
 2,000 dataset images: 0 changed classes, 0.00 % confidence difference).
 
-1. Commit and push the project to GitHub (the trained files in `models/` – `random_forest.joblib`,
+1. Commit and push the project to GitHub (the trained files in `models/` – `logistic_regression.joblib`,
    `evaluation.json`, `model_info.json`, `cnn/efficientnet_b0.onnx` – must be included).
 2. Sign in at <https://render.com> with GitHub → **New → Blueprint** → choose the repository → **Apply**.
 3. Wait for the deploy to finish, then open `https://<service-name>.onrender.com/api/health`.
@@ -206,7 +202,7 @@ to wake; the website keeps retrying automatically while it wakes.
 Errors return JSON `{"detail": "..."}`: `415` unsupported type, `413` too large, `400` empty file, `422` not a
 decodable image, `503` (`"code": "model_not_trained"`) when no model has been trained yet, `500` unexpected errors.
 
-`confidence` is the Random Forest's probability for the predicted class (the share of tree votes). It is **not** a
+`confidence` is the Logistic Regression's probability for the predicted class. It is **not** a
 guarantee that the prediction is correct.
 
 ## Configuration

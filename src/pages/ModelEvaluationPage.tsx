@@ -12,7 +12,6 @@ import {
   Table2,
   Target,
   Terminal,
-  TreePine,
 } from 'lucide-react';
 import { Notice } from '@/components/common/Notice';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -122,7 +121,7 @@ export function ModelEvaluationPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Random Forest"
+        eyebrow="Logistic Regression"
         title="Model Evaluation"
         description="How the trained classifier performed on images it never saw during training. Every value is loaded live from the Python backend."
         actions={refreshButton}
@@ -153,7 +152,7 @@ export function ModelEvaluationPage() {
         <Card padded={false}>
           <EmptyState
             title="The model has not been trained yet"
-            description="Evaluation results appear here after the Random Forest is trained on your dataset. Nothing is shown until real results exist."
+            description="Evaluation results appear here after the Logistic Regression is trained on your dataset. Nothing is shown until real results exist."
             action={
               <div className="w-full max-w-lg rounded-2xl border border-line bg-surface-alt p-4 text-left">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
@@ -198,9 +197,10 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
 
       <Notice tone="info" title="Reading these numbers">
         Precision, recall, and F1 treat <strong>{positive}</strong> as the positive class; per-class values are in
-        the classification report below. Random Forests usually fit their own training images almost perfectly, so the
-        {overfitGap > 0 ? ` ${formatPercent(overfitGap)} gap between training and testing accuracy` : ' training accuracy'} is
-        expected. These are results on this dataset, not a guarantee for any individual image.
+        the classification report below. A small
+        {overfitGap > 0 ? ` ${formatPercent(overfitGap)} gap between training and testing accuracy` : ' difference between training and testing accuracy'} is
+        expected; regularisation keeps the Logistic Regression from memorising its training images. These are results on
+        this dataset, not a guarantee for any individual image.
       </Notice>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -294,7 +294,7 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
         </Card>
 
         <Card className="min-w-0">
-          <CardHeader title="Model Information" description="From backend/models/model_info.json" icon={<TreePine />} />
+          <CardHeader title="Model Information" description="From backend/models/model_info.json" icon={<BrainCircuit />} />
           <dl className="divide-y divide-line">
             <InfoRow label="Algorithm" value={info.algorithm} />
             <InfoRow label="Implementation" value={info.implementation} />
@@ -305,8 +305,8 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
               label="Train / test ratio"
               value={`${(info.train_test_split.actual_train_ratio * 100).toFixed(0)}% / ${(info.train_test_split.actual_test_ratio * 100).toFixed(0)}% (random_state=${info.train_test_split.random_state})`}
             />
-            <InfoRow label="Decision trees" value={info.n_estimators.toLocaleString()} />
-            <InfoRow label="Probability calibration" value={info.probability_calibration ? info.probability_calibration.method : 'None (raw tree votes)'} />
+            <InfoRow label="Regularization (C)" value={info.regularization_c} />
+            <InfoRow label="Feature scaling" value={info.feature_scaling} />
             <InfoRow label="Features per image" value={info.feature_count.toLocaleString()} />
             <InfoRow label="Classes" value={info.classes.join(' · ')} />
           </dl>

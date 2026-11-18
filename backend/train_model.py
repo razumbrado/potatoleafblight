@@ -1,5 +1,5 @@
 """
-Trains the BlightVision Random Forest classifier on the images in backend/dataset/.
+Trains the BlightVision Logistic Regression classifier on the images in backend/dataset/.
 
     python train_model.py                 # train with hyperparameter search (recommended)
     python train_model.py --no-tune       # train once with the default hyperparameters
@@ -16,8 +16,8 @@ sub-folder name as their source (e.g. Early_Blight/field_tanzania/). Test metric
 and per source, so performance on field photos is visible separately.
 
 Outputs (in backend/models/):
-    random_forest.joblib   trained model + feature configuration + metadata
-    evaluation.json        metrics computed on the untouched test split
+    logistic_regression.joblib   trained model + feature configuration + metadata
+    evaluation.json      metrics computed on the untouched test split
     model_info.json        algorithm, hyperparameters, dataset and split description
 
 Leakage protection
@@ -46,9 +46,7 @@ import pandas as pd
 import sklearn
 from joblib import Parallel, delayed
 from PIL import Image
-from sklearn.base import clone
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -57,7 +55,9 @@ from sklearn.metrics import (
     precision_recall_fscore_support,
     roc_auc_score,
 )
-from sklearn.model_selection import RandomizedSearchCV, StratifiedGroupKFold
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from augmentation import augment
 from feature_extraction import (
@@ -83,30 +83,30 @@ ROOT_SOURCE = "main_dataset"
 
 RANDOM_STATE = 42
 TEST_FOLDS = 5  # one of five stratified group folds -> 20 % test
-MODEL_FILE = "random_forest.joblib"
+MODEL_FILE = "logistic_regression.joblib"
 AUGMENT_COPIES = 2  # augmented versions of each TRAINING image (see augmentation.py)
 AUGMENT_SEED = 1_000_000
 STRESS_COPIES = 2  # field-style versions of each TEST image for the robustness check
 STRESS_SEED = 9_000_000
 BATCH = 256  # images per feature-extraction batch (keeps memory low)
 
-# Defaults used with --no-tune; also the centre of the search space below.
-DEFAULT_PARAMS = {
-    "n_estimators": 400,
-    "max_depth": 30,
-    "min_samples_split": 4,
-    "min_samples_leaf": 1,
-    "max_features": "sqrt",
-}
+# C is the inverse L2 regularisation strength: smaller C = simpler model, less overfitting.
+DEFAULT_C = 0.01  # used with --no-tune; the value the search selected on this dataset
+SEARCH_SPACE = {"C": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]}
 
-# Complexity is deliberately bounded (finite depth, leaf/split minimums) to limit overfitting.
-SEARCH_SPACE = {
-    "n_estimators": [200, 300, 400, 500],
-    "max_depth": [12, 20, 30, 40],
-    "min_samples_split": [2, 4, 8],
-    "min_samples_leaf": [1, 2, 4],
-    "max_features": ["sqrt", "log2", 0.05],
-}
+
+def build_model() -> Pipeline:
+    # The features mix CNN embeddings with colour / texture statistics on very different scales, so they are
+    # standardised first. The scaler is part of the saved pipeline and is fitted on training rows only.
+    return Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            (
+                "classifier",
+                LogisticRegression(C=DEFAULT_C, class_weight="balanced", max_iter=5000, random_state=RANDOM_STATE),
+            ),
+        ]
+    )
 
 
 def log(message: str) -> None:
@@ -288,16 +288,14 @@ def per_class_metrics(y_true, y_pred) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train the BlightVision Random Forest classifier.")
+    parser = argparse.ArgumentParser(description="Train the BlightVision Logistic Regression classifier.")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="Folder containing Early_Blight/ and Late_Blight/")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Where to write the model and reports")
-    parser.add_argument("--no-tune", action="store_true", help="Skip the hyperparameter search and use the defaults")
-    parser.add_argument("--n-iter", type=int, default=10, help="Hyperparameter combinations to try (default 10)")
+    parser.add_argument("--no-tune", action="store_true", help=f"Skip the C search and use C = {DEFAULT_C}")
     parser.add_argument("--cv", type=int, default=3, help="Cross-validation folds for tuning (default 3)")
     parser.add_argument(
         "--augment", type=int, default=AUGMENT_COPIES, help=f"Augmented copies per TRAINING image (default {AUGMENT_COPIES}, 0 = off)"
     )
-    parser.add_argument("--no-calibrate", action="store_true", help="Report raw Random Forest vote shares instead of calibrated probabilities")
     parser.add_argument("--n-jobs", type=int, default=-1, help="CPU cores to use (-1 = all)")
     args = parser.parse_args()
 
@@ -370,64 +368,47 @@ def main() -> None:
         log("\n[5/7] Augmentation disabled (--augment 0)")
         X_fit, y_fit, groups_fit = X_train, y_train, groups_train
 
-    log("\n[6/7] Training Random Forest")
-    # OOB estimates are not meaningful when augmented copies of the same photo share the bootstrap pool.
-    base = RandomForestClassifier(
-        random_state=RANDOM_STATE, n_jobs=args.n_jobs, class_weight="balanced", bootstrap=True, oob_score=args.augment == 0
-    )
+    log("\n[6/7] Training Logistic Regression (StandardScaler + L2-regularised LogisticRegression)")
+    # Logistic Regression's predict_proba comes from the logistic (sigmoid) function and is fitted by
+    # minimising log loss, so its probabilities need no separate calibration step.
     tuning: dict | None = None
     if args.no_tune:
-        model = base.set_params(**DEFAULT_PARAMS).fit(X_fit, y_fit)
-        log(f"  Using default hyperparameters: {DEFAULT_PARAMS}")
+        model = build_model().fit(X_fit, y_fit)
+        log(f"  Using C = {DEFAULT_C}")
     else:
         cv = StratifiedGroupKFold(n_splits=args.cv, shuffle=True, random_state=RANDOM_STATE)
-        search = RandomizedSearchCV(
-            base,
-            SEARCH_SPACE,
-            n_iter=args.n_iter,
+        search = GridSearchCV(
+            build_model(),
+            {f"classifier__{key}": values for key, values in SEARCH_SPACE.items()},
             scoring="f1_macro",
             cv=cv,
-            random_state=RANDOM_STATE,
-            n_jobs=1,  # the forest itself already uses all cores
+            n_jobs=args.n_jobs,
             refit=True,
             return_train_score=True,
             verbose=1,
         )
-        log(f"  RandomizedSearchCV: {args.n_iter} candidates x {args.cv} group-aware folds on the TRAINING split only")
+        candidates = len(SEARCH_SPACE["C"])
+        log(f"  GridSearchCV: {candidates} values of C x {args.cv} group-aware folds on the TRAINING split only")
         search.fit(X_fit, y_fit, groups=groups_fit)
         model = search.best_estimator_
         best = search.best_index_
+        best_params = {key.removeprefix("classifier__"): value for key, value in search.best_params_.items()}
         tuning = {
-            "method": "RandomizedSearchCV",
-            "candidates": args.n_iter,
+            "method": "GridSearchCV",
+            "candidates": candidates,
             "cv_folds": args.cv,
             "cv_strategy": "StratifiedGroupKFold on the training split",
             "scoring": "f1_macro",
             "search_space": SEARCH_SPACE,
-            "best_params": search.best_params_,
+            "best_params": best_params,
             "best_cv_f1_macro": float(search.best_score_),
             "best_cv_f1_macro_std": float(search.cv_results_["std_test_score"][best]),
             "best_cv_train_f1_macro": float(search.cv_results_["mean_train_score"][best]),
         }
-        log(f"  Best params: {search.best_params_}")
+        log(f"  Best params: {best_params}")
         log(f"  Cross-validated macro F1 (training split): {search.best_score_:.4f}")
 
-    forest = model
-    calibration: dict | None = None
-    if not args.no_calibrate:
-        # A Random Forest's predict_proba is the share of trees voting for a class, which is systematically
-        # under-confident (e.g. "75 %" predictions are right far more than 75 % of the time). Sigmoid (Platt)
-        # scaling maps those vote shares to probabilities that match observed accuracy. It is fitted on
-        # cross-validated predictions from the TRAINING split only; the test split is not used.
-        log("  Calibrating probabilities (sigmoid / Platt scaling, group-aware CV on the training split)")
-        cal_cv = list(StratifiedGroupKFold(n_splits=args.cv, shuffle=True, random_state=RANDOM_STATE).split(X_fit, y_fit, groups_fit))
-        model = CalibratedClassifierCV(clone(forest).set_params(oob_score=False), method="sigmoid", cv=cal_cv, ensemble=False)
-        model.fit(X_fit, y_fit)
-        calibration = {
-            "method": "sigmoid (Platt scaling)",
-            "fitted_on": f"{args.cv}-fold group-aware cross-validated Random Forest votes on the training split",
-            "purpose": "Makes the reported confidence match how often predictions are actually correct.",
-        }
+    classifier: LogisticRegression = model.named_steps["classifier"]
 
     log("\n[7/7] Evaluating on the untouched test split")
     train_pred = model.predict(X_train)
@@ -471,11 +452,9 @@ def main() -> None:
     }
 
     trained_at = datetime.now(timezone.utc)
-    model_version = f"RF-{trained_at:%Y%m%d-%H%M%S}"
-    params = {
-        key: forest.get_params()[key]
-        for key in ["n_estimators", "max_depth", "min_samples_split", "min_samples_leaf", "max_features", "class_weight", "bootstrap", "criterion", "random_state"]
-    }
+    model_version = f"LR-{trained_at:%Y%m%d-%H%M%S}"
+    params = {key: classifier.get_params()[key] for key in ["C", "penalty", "solver", "class_weight", "max_iter", "random_state"]}
+    params["feature_scaling"] = "StandardScaler"
     train_counts = {label: int((y_train == label).sum()) for label in CLASSES}
     test_counts = {label: int((y_test == label).sum()) for label in CLASSES}
 
@@ -491,7 +470,6 @@ def main() -> None:
         "f1_score": float(f1),
         "macro_f1_score": float(f1_score(y_test, test_pred, average="macro")),
         "roc_auc": float(roc_auc_score((y_test == POSITIVE_CLASS).astype(int), test_proba[:, positive_column])),
-        "oob_score": float(forest.oob_score_) if getattr(forest, "oob_score_", None) is not None else None,
         "confidence_reliability": confidence_bins(test_proba.max(axis=1), test_pred == y_test),
         "confusion_matrix": {"labels": CLASSES, "matrix": cm.tolist()},  # rows = actual, columns = predicted
         "classification_report": {k: v for k, v in report.items() if k != "text"},
@@ -515,8 +493,8 @@ def main() -> None:
     }
 
     info = {
-        "algorithm": "Random Forest",
-        "implementation": f"scikit-learn {sklearn.__version__} RandomForestClassifier",
+        "algorithm": "Logistic Regression",
+        "implementation": f"scikit-learn {sklearn.__version__} LogisticRegression",
         "model_version": model_version,
         "training_date": trained_at.isoformat(),
         "classes": CLASSES,
@@ -529,8 +507,8 @@ def main() -> None:
             "strategy": "StratifiedGroupKFold (5 folds, one held out as test) – stratified by class and source, duplicate-aware",
             "random_state": RANDOM_STATE,
         },
-        "n_estimators": int(forest.n_estimators),
-        "probability_calibration": calibration,
+        "regularization_c": float(classifier.C),
+        "feature_scaling": "StandardScaler (fitted on the training split)",
         "hyperparameters": params,
         "feature_extraction": FEATURE_METHODS,
         "feature_count": int(X.shape[1]),

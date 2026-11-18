@@ -4,7 +4,7 @@ import type { ClassificationResult, Disease } from '@/types';
 const isProbability = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 
 /**
- * Sends the image to the Python backend, where the trained Random Forest classifies it,
+ * Sends the image to the Python backend, where the trained Logistic Regression classifies it,
  * and returns the backend's output unchanged. No values are invented, rounded, or adjusted here.
  */
 export async function classifyImage(file: File): Promise<ClassificationResult> {

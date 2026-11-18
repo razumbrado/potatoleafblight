@@ -25,7 +25,7 @@ const features = [
   {
     icon: BrainCircuit,
     title: 'AI-Powered Classification',
-    text: 'A trained scikit-learn Random Forest classifies leaf photos as Early Blight or Late Blight.',
+    text: 'A trained scikit-learn Logistic Regression model classifies leaf photos as Early Blight or Late Blight.',
   },
   {
     icon: Zap,
@@ -63,7 +63,7 @@ const steps = [
   {
     icon: Cpu,
     title: 'Analyze using the trained AI model',
-    text: 'A pretrained CNN and colour, shape, and texture descriptors extract features; a trained Random Forest classifies them.',
+    text: 'A pretrained CNN and colour, shape, and texture descriptors extract features; a trained Logistic Regression classifies them.',
   },
   {
     icon: FileCheck2,
@@ -75,7 +75,7 @@ const steps = [
 const heroFacts = [
   { value: '2', label: 'disease classes' },
   { value: 'Private', label: 'cloud scan history' },
-  { value: 'RF', label: 'random forest classifier' },
+  { value: 'LR', label: 'logistic regression classifier' },
 ];
 
 export function LandingPage() {

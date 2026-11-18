@@ -1,7 +1,7 @@
 """
-Image preprocessing and numerical feature extraction for the BlightVision Random Forest.
+Image preprocessing and numerical feature extraction for the BlightVision Logistic Regression.
 
-A Random Forest cannot read pixels directly, so every image is turned into one fixed-length
+A Logistic Regression cannot read pixels directly, so every image is turned into one fixed-length
 numerical vector:
 
   0. CNN features       – the pooled output of a frozen, ImageNet-pretrained EfficientNet-B0

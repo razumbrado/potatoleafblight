@@ -8,7 +8,7 @@ review them in an analytics dashboard; a Model Evaluation page shows the model's
 | --- | --- |
 | Frontend | React 18, Vite, TypeScript |
 | Styling / UI | Tailwind CSS, custom components, Lucide icons, Framer Motion |
-| AI | Python 3, FastAPI, scikit-learn `RandomForestClassifier`, OpenCV, scikit-image, NumPy, Pillow, Pandas, Joblib (in `backend/`) |
+| AI | Python 3, FastAPI, scikit-learn `LogisticRegression`, OpenCV, scikit-image, NumPy, Pillow, Pandas, Joblib (in `backend/`) |
 | Data backend | Supabase Auth, PostgreSQL (Row Level Security), Storage |
 | Charts / forms / toasts | Recharts, React Hook Form + Zod, Sonner |
 
@@ -72,14 +72,14 @@ configured the app shows a "Supabase is not connected yet" notice instead of fai
 built-in email service is rate-limited to a few messages per hour. For local testing you can turn off
 *Authentication → Sign In / Providers → Email → Confirm email*; for production, configure your own SMTP provider.
 
-## 3. The Random Forest model
+## 3. The Logistic Regression model
 
 The classifier lives in [`backend/`](backend/README.md):
 
 1. `train_model.py` loads `backend/dataset/Early_Blight` and `backend/dataset/Late_Blight`, extracts colour
    histogram, HOG, LBP and GLCM features, makes a stratified, duplicate-aware 80 / 20 split (`random_state=42`),
-   tunes the forest with cross-validation on the training split only, evaluates once on the test split, and saves
-   `models/random_forest.joblib`, `models/evaluation.json` and `models/model_info.json`.
+   tunes the Logistic Regression with cross-validation on the training split only, evaluates once on the test split,
+   and saves `models/logistic_regression.joblib`, `models/evaluation.json` and `models/model_info.json`.
 2. `main.py` (FastAPI) loads the saved model once and serves `POST /api/predict`, `GET /api/model/evaluation`,
    `GET /api/model/info` and `GET /api/health`. The model is never retrained per request.
 3. The frontend calls the API from [`src/services/api.ts`](src/services/api.ts) /
@@ -95,9 +95,9 @@ automatically.
   one of the two labels. The app says this wherever results are shown.
 - **Photo style matters.** The model is trained on 1,000 + 1,000 smartphone field photos from potato farms
   (Zenodo DOI 10.5281/zenodo.8286529, CC BY 4.0) and uses a frozen pretrained EfficientNet-B0 plus hand-crafted
-  features as Random Forest input. Photos that look very different from these may get lower confidence.
-- Scans saved before the switch to Random Forest have no `model_version`; History and Scan Details label them as
-  **Legacy model (Teachable Machine)** rather than as Random Forest results.
+  features as Logistic Regression input. Photos that look very different from these may get lower confidence.
+- Scans saved before the switch to the scikit-learn backend have no `model_version`; History and Scan Details label
+  them as **Legacy model (Teachable Machine)** rather than as results of the current model.
 
 ## 4. Scripts
 
@@ -108,13 +108,13 @@ automatically.
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | TypeScript check only |
 | `npm run verify:model` | With the backend and dev server running, opens the app in your installed Edge/Chrome, analyzes sample images, and confirms the percentages on screen equal the backend's `predict_proba()` output. Pass your own images: `npm run verify:model -- http://localhost:5173 path/to/leaf.jpg` |
-| `python train_model.py` (in `backend/`) | Train / retrain and evaluate the Random Forest |
+| `python train_model.py` (in `backend/`) | Train / retrain and evaluate the Logistic Regression |
 | `python -m uvicorn main:app --reload --port 8000` (in `backend/`) | Start the FastAPI backend |
 
 ## 5. Project structure
 
 ```
-backend/                 Python Random Forest + FastAPI (see backend/README.md)
+backend/                 Python Logistic Regression + FastAPI (see backend/README.md)
   dataset/               Early_Blight/ and Late_Blight/ training images
   models/                Trained model, evaluation.json, model_info.json
 public/

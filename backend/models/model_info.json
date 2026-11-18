@@ -1,8 +1,8 @@
 {
-  "algorithm": "Random Forest",
-  "implementation": "scikit-learn 1.6.1 RandomForestClassifier",
-  "model_version": "RF-20261016-043043",
-  "training_date": "2026-10-16T04:30:43.337763+00:00",
+  "algorithm": "Logistic Regression",
+  "implementation": "scikit-learn 1.6.1 LogisticRegression",
+  "model_version": "LR-20261118-083653",
+  "training_date": "2026-11-18T08:36:53.092659+00:00",
   "classes": [
     "Early Blight",
     "Late Blight"
@@ -16,22 +16,16 @@
     "strategy": "StratifiedGroupKFold (5 folds, one held out as test) \u2013 stratified by class and source, duplicate-aware",
     "random_state": 42
   },
-  "n_estimators": 200,
-  "probability_calibration": {
-    "method": "sigmoid (Platt scaling)",
-    "fitted_on": "3-fold group-aware cross-validated Random Forest votes on the training split",
-    "purpose": "Makes the reported confidence match how often predictions are actually correct."
-  },
+  "regularization_c": 0.01,
+  "feature_scaling": "StandardScaler (fitted on the training split)",
   "hyperparameters": {
-    "n_estimators": 200,
-    "max_depth": 20,
-    "min_samples_split": 2,
-    "min_samples_leaf": 1,
-    "max_features": 0.05,
+    "C": 0.01,
+    "penalty": "l2",
+    "solver": "lbfgs",
     "class_weight": "balanced",
-    "bootstrap": true,
-    "criterion": "gini",
-    "random_state": 42
+    "max_iter": 5000,
+    "random_state": 42,
+    "feature_scaling": "StandardScaler"
   },
   "feature_extraction": [
     "Deep features from a frozen, ImageNet-pretrained EfficientNet-B0 CNN (1,280 values; classification head removed)",
@@ -113,5 +107,5 @@
       "background replacement with blurred real leaf tissue"
     ]
   },
-  "training_seconds": 371.3
+  "training_seconds": 213.8
 }

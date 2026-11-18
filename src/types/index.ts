@@ -2,7 +2,7 @@ export const DISEASES = ['Early Blight', 'Late Blight'] as const;
 export type Disease = (typeof DISEASES)[number];
 
 /**
- * Result of a single Random Forest inference from the Python backend.
+ * Result of a single Logistic Regression inference from the Python backend.
  * All probabilities are 0–1, straight from `predict_proba()`.
  */
 export interface ClassificationResult {
@@ -25,7 +25,7 @@ export interface ScanRecord {
   early_blight_probability: number;
   late_blight_probability: number;
   scanned_at: string;
-  /** Null for scans saved before the Random Forest migration (legacy Teachable Machine model). */
+  /** Null for scans saved before the switch to the scikit-learn backend (legacy Teachable Machine model). */
   model_name?: string | null;
   model_version?: string | null;
 }
@@ -66,9 +66,9 @@ export interface ModelInfo {
     strategy: string;
     random_state: number;
   };
-  n_estimators: number;
-  /** Null / absent when the model reports raw Random Forest vote shares. */
-  probability_calibration?: { method: string; fitted_on: string; purpose: string } | null;
+  /** Inverse L2 regularisation strength of the Logistic Regression (smaller = stronger). */
+  regularization_c: number;
+  feature_scaling: string;
   hyperparameters: Record<string, string | number | boolean | null>;
   feature_extraction: string[];
   feature_count: number;
@@ -99,7 +99,6 @@ export interface ModelEvaluation {
   f1_score: number;
   macro_f1_score: number;
   roc_auc: number | null;
-  oob_score: number | null;
   confusion_matrix: { labels: Disease[]; matrix: number[][] };
   classification_report: {
     per_class: Record<Disease, ClassMetrics>;

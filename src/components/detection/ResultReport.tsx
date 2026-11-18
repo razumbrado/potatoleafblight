@@ -23,7 +23,7 @@ export interface ResultReportProps {
   dateIso: string;
   /** Extra line under the date, e.g. "Saved to your history". */
   statusLabel?: string;
-  /** Which model produced the result, e.g. "Random Forest · RF-20261015-101500". */
+  /** Which model produced the result, e.g. "Logistic Regression · LR-20261118-101500". */
   modelLabel: string;
   /** True for scans saved with the earlier Teachable Machine model. */
   legacyModel?: boolean;
@@ -155,9 +155,9 @@ export function ResultReport({
 
       {legacyModel && (
         <Notice tone="warning" title="Legacy result">
-          This scan was saved with BlightVision’s earlier Teachable Machine model, before the switch to the Random Forest
-          classifier. Its probabilities are shown exactly as they were stored, but they are not Random Forest results and
-          are not covered by the current Model Evaluation metrics.
+          This scan was saved with BlightVision’s earlier Teachable Machine model, before the switch to the trained
+          scikit-learn classifier. Its probabilities are shown exactly as they were stored, but they are not results of the
+          current model and are not covered by the current Model Evaluation metrics.
         </Notice>
       )}
 

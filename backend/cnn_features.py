@@ -1,9 +1,9 @@
 """
-Deep features from a pretrained CNN, used as numerical input for the Random Forest.
+Deep features from a pretrained CNN, used as numerical input for the Logistic Regression.
 
 The CNN is ONLY a feature extractor: its ImageNet classification head is removed and its weights are
 never trained here. Each image becomes a fixed-length vector (1,280 numbers for EfficientNet-B0)
-describing colours, textures and shapes; the Random Forest does all of the classification.
+describing colours, textures and shapes; the Logistic Regression does all of the classification.
 
 Two interchangeable runtimes compute the same network:
   * ONNX Runtime (preferred) – uses models/cnn/efficientnet_b0.onnx; small and light enough for free

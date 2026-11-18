@@ -1,5 +1,5 @@
 """
-Loads the saved Random Forest once and runs real-time predictions with it.
+Loads the saved Logistic Regression model once and runs real-time predictions with it.
 
 The model is never retrained here. If train_model.py writes a new model while the API is running,
 the file's modification time changes and the new model is picked up on the next request.
@@ -20,7 +20,7 @@ from feature_extraction import extract_features, load_rgb_from_bytes
 
 BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
-MODEL_PATH = MODELS_DIR / "random_forest.joblib"
+MODEL_PATH = MODELS_DIR / "logistic_regression.joblib"
 EVALUATION_PATH = MODELS_DIR / "evaluation.json"
 INFO_PATH = MODELS_DIR / "model_info.json"
 
@@ -94,7 +94,7 @@ class Predictor:
             "predicted_class": predicted,
             "confidence": by_class[predicted],
             "probabilities": {label: by_class[label] for label in EXPECTED_CLASSES},
-            "model": "Random Forest",
+            "model": "Logistic Regression",
             "model_version": bundle["model_version"],
             "inference_ms": round((time.perf_counter() - started) * 1000, 1),
         }

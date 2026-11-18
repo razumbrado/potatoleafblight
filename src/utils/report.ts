@@ -9,7 +9,7 @@ export interface ReportData {
   earlyBlightProbability: number;
   lateBlightProbability: number;
   dateIso: string;
-  /** Which model produced the result, e.g. "Random Forest · RF-20261015-101500". */
+  /** Which model produced the result, e.g. "Logistic Regression · LR-20261118-101500". */
   modelLabel: string;
 }
 

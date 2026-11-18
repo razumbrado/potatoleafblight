@@ -1,5 +1,5 @@
 // Smoke test: drives the running app in a real browser, analyzes one or more images through the
-// Python Random Forest backend, and checks that the percentages shown on the results page are
+// Python Logistic Regression backend, and checks that the percentages shown on the results page are
 // exactly the backend's own predict_proba() outputs (formatted to two decimals).
 //
 // Usage:

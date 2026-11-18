@@ -102,7 +102,7 @@ export function DetectionPage() {
     : !modelReady
       ? status === 'error'
         ? 'The model server is unavailable or still waking up — retrying automatically…'
-        : 'Connecting to the Random Forest model server (this can take a minute if it was asleep)…'
+        : 'Connecting to the Logistic Regression model server (this can take a minute if it was asleep)…'
       : result
         ? 'This image has already been analyzed. You can view the result or run it again.'
         : 'Ready when you are — nothing is analyzed until you click Analyze Image.';
@@ -112,7 +112,7 @@ export function DetectionPage() {
       <IosLargeTitle
         title="Potato Leaf"
         highlight="Detection"
-        subtitle="Upload or capture a clear photo of a potato leaf, then run the trained Random Forest model to classify it as Early Blight or Late Blight."
+        subtitle="Upload or capture a clear photo of a potato leaf, then run the trained Logistic Regression model to classify it as Early Blight or Late Blight."
       />
 
       <div data-model-status={status} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
