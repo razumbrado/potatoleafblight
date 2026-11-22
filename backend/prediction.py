@@ -17,6 +17,7 @@ import joblib
 import numpy as np
 
 from feature_extraction import extract_features, load_rgb_from_bytes
+from leaf_guard import LeafGuard
 
 BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
@@ -31,6 +32,14 @@ class ModelNotAvailableError(RuntimeError):
     """Raised when no trained model exists yet (train_model.py has not been run)."""
 
 
+class NotPotatoLeafError(ValueError):
+    """Raised when the image does not look like a potato leaf with Early or Late Blight."""
+
+    def __init__(self, message: str, check: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.check = check
+
+
 class Predictor:
     def __init__(self, model_path: Path = MODEL_PATH) -> None:
         self.model_path = model_path
@@ -38,6 +47,7 @@ class Predictor:
         self._bundle: dict[str, Any] | None = None
         self._mtime: float | None = None
         self.load_error: str | None = None
+        self.leaf_guard = LeafGuard()
 
     def _load(self) -> dict[str, Any]:
         if not self.model_path.exists():
@@ -84,6 +94,16 @@ class Predictor:
         started = time.perf_counter()
         rgb = load_rgb_from_bytes(image_bytes)
         features = extract_features(rgb, bundle["feature_config"]).reshape(1, -1)
+        cnn_config = bundle["feature_config"].get("cnn")
+        if cnn_config:
+            # The classifier only knows Early vs Late Blight, so first reject photos of anything else.
+            check = self.leaf_guard.check(rgb, features[0, : int(cnn_config["dim"])])
+            if not check["is_leaf"]:
+                raise NotPotatoLeafError(
+                    "No potato leaf with Early or Late Blight was detected in this image. "
+                    "Take a clear, close-up photo of a single potato leaf and try again.",
+                    check,
+                )
         model = bundle["model"]
         probabilities = model.predict_proba(features)[0]
         by_class = {str(label): float(prob) for label, prob in zip(model.classes_, probabilities)}

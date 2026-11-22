@@ -13,6 +13,8 @@ backend/
     evaluation.json        metrics from the held-out test split
     model_info.json        algorithm, hyperparameters, dataset, split
     cnn/efficientnet_b0.onnx  CNN feature extractor exported for ONNX Runtime
+    leaf_guard.npz         reference used to reject images that are not potato blight leaves
+  leaf_guard.py            "is this a potato blight leaf?" check; `python leaf_guard.py` rebuilds it without retraining
   feature_extraction.py    image preprocessing + numeric features (shared by training and prediction)
   cnn_features.py          frozen pretrained EfficientNet-B0 used as a feature extractor (ONNX Runtime / PyTorch)
   augmentation.py          training-only image augmentation

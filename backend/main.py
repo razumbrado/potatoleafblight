@@ -20,7 +20,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from prediction import EVALUATION_PATH, INFO_PATH, ModelNotAvailableError, Predictor, read_json
+from prediction import EVALUATION_PATH, INFO_PATH, ModelNotAvailableError, NotPotatoLeafError, Predictor, read_json
 
 
 def _load_env_file() -> None:
@@ -66,6 +66,8 @@ async def lifespan(_: FastAPI):
         logger.info("Logistic Regression model %s loaded", predictor.model_version)
     else:
         logger.warning("No trained model available yet – run `python train_model.py`. %s", predictor.load_error or "")
+    if not predictor.leaf_guard.available:
+        logger.warning("Leaf guard not built – non-leaf images will not be rejected. Run `python leaf_guard.py`.")
     logger.info("CORS allowed origins: %s%s", ", ".join(CORS_ORIGINS), f" + regex {CORS_ORIGIN_REGEX}" if CORS_ORIGIN_REGEX else "")
     yield
 
@@ -131,6 +133,9 @@ def predict(file: UploadFile = File(..., description="Potato leaf image (JPEG, P
 
     try:
         result = predictor.predict(data)
+    except NotPotatoLeafError as exc:
+        logger.info("Rejected %s as not a potato leaf: %s", filename or "upload", exc.check)
+        return JSONResponse(status_code=422, content={"detail": str(exc), "code": "not_potato_leaf"})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     logger.info("Predicted %s (%.4f) for %s", result["predicted_class"], result["confidence"], filename or "upload")

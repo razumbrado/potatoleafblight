@@ -59,6 +59,7 @@ from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+import leaf_guard
 from augmentation import augment
 from feature_extraction import (
     FEATURE_CONFIG,
@@ -541,6 +542,18 @@ def main() -> None:
         tmp = output / f".{name}.tmp"
         writer(tmp)
         os.replace(tmp, output / name)
+
+    if FEATURE_CONFIG.get("cnn"):
+        # Leaf guard: lets the API reject photos that are not potato blight leaves (see leaf_guard.py).
+        dim = int(FEATURE_CONFIG["cnn"]["dim"])
+        guard = leaf_guard.build(
+            fit_rows=X_fit[:, :dim],
+            holdout_rows=np.vstack([X_test[:, :dim], X_stress[:, :dim]]),
+            all_rows=np.vstack([X[:, :dim], X_fit[len(train_idx) :, :dim], X_stress[:, :dim]]),
+            shares=np.array([leaf_guard.plant_share(img) for img in images]),
+        )
+        leaf_guard.save(guard, output / leaf_guard.GUARD_PATH.name)
+        log(f"Leaf guard saved (distance threshold {float(guard['threshold']):.1f})")
 
     log("\n" + report["text"])
     log("Confusion matrix (rows = actual, columns = predicted):")
