@@ -25,7 +25,7 @@ const features = [
   {
     icon: BrainCircuit,
     title: 'AI-Powered Classification',
-    text: 'A trained scikit-learn Logistic Regression model classifies leaf photos as Early Blight or Late Blight.',
+    text: 'A trained EfficientNetB3 deep learning model classifies leaf photos as Early Blight or Late Blight.',
   },
   {
     icon: Zap,
@@ -63,7 +63,7 @@ const steps = [
   {
     icon: Cpu,
     title: 'Analyze using the trained AI model',
-    text: 'A pretrained CNN and colour, shape, and texture descriptors extract features; a trained Logistic Regression classifies them.',
+    text: 'An EfficientNetB3 network, pretrained on ImageNet and fine-tuned on potato leaf photos, classifies the image.',
   },
   {
     icon: FileCheck2,
@@ -75,7 +75,7 @@ const steps = [
 const heroFacts = [
   { value: '2', label: 'disease classes' },
   { value: 'Private', label: 'cloud scan history' },
-  { value: 'LR', label: 'logistic regression classifier' },
+  { value: 'B3', label: 'EfficientNet classifier' },
 ];
 
 export function LandingPage() {

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/utils/cn';
 
-/** Small white pill used in the page hero to show a fact, e.g. "Logistic Regression". */
+/** Small white pill used in the page hero to show a fact, e.g. "EfficientNetB3". */
 export function HeroChip({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-2 text-[13px] font-semibold text-pine-800 shadow-[0_1px_2px_rgb(11_43_38/0.06)] ring-1 ring-pine-300/40 dark:bg-subtle dark:text-ink dark:ring-line [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-pine-700 dark:[&>svg]:text-pine-300">

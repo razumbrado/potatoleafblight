@@ -23,6 +23,9 @@
     --late-soft: 216 243 220;
     --late-ink: 22 84 58;
 
+    --curve-training: 42 120 214;
+    --curve-validation: 235 104 52;
+
     --danger: 185 56 47;
     --danger-soft: 252 235 232;
     --warning: 176 112 10;
@@ -50,6 +53,9 @@
     --late: 31 122 82;
     --late-soft: 24 62 46;
     --late-ink: 142 214 176;
+
+    --curve-training: 57 135 229;
+    --curve-validation: 217 89 38;
 
     --danger: 232 110 99;
     --danger-soft: 66 27 24;

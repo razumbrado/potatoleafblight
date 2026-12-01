@@ -60,7 +60,7 @@ export function AboutPage() {
             <h2 className="text-2xl font-extrabold sm:text-3xl">BlightVision overview</h2>
             <p className="mt-3 text-sm leading-relaxed text-white/80 sm:text-base">
               BlightVision is a web application for potato leaf blight classification. You upload or capture a photo of a
-              potato leaf, and a Logistic Regression classifier — trained with scikit-learn and served by a Python FastAPI
+              potato leaf, and an EfficientNetB3 classifier — trained with TensorFlow/Keras and served by a Python Flask
               backend — reports how strongly the image resembles Early Blight or Late Blight. Signed-in users can save results to a private
               cloud history and review them through an analytics dashboard.
             </p>
@@ -115,7 +115,7 @@ export function AboutPage() {
         <Section icon={<AlertTriangle />} title="System limitations">
           <Bullets
             items={[
-              'The Logistic Regression was trained on two classes only. It has no “healthy” class and no “not a potato leaf” class.',
+              'The EfficientNetB3 model was trained on two classes only. It has no “healthy” class and no “not a potato leaf” class.',
               'Any image — a healthy leaf, another crop, or an unrelated photo — still receives an Early Blight or Late Blight label.',
               'A high confidence value does not confirm disease, and a low one does not prove an image is invalid.',
               'Accuracy depends on the training images. Lighting, blur, backgrounds, leaf age, and other diseases can all mislead it.',

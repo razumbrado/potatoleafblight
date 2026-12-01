@@ -19,9 +19,9 @@ if not exist "node_modules" (
   call npm install
 )
 
-rem 1. Backend (Python FastAPI + Logistic Regression) in its own window
-echo [1/3] Starting the Logistic Regression backend on http://localhost:8001 ...
-start "BlightVision Backend - do not close" /D "%~dp0backend" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8001"
+rem 1. Backend (Python Flask + EfficientNetB3) in its own window
+echo [1/3] Starting the EfficientNetB3 backend on http://localhost:8001 ...
+start "BlightVision Backend - do not close" /D "%~dp0backend" cmd /k "set PORT=8001&& .venv\Scripts\python.exe app.py"
 
 rem 2. Wait until the backend answers (max ~60 seconds)
 echo [2/3] Waiting for the backend to be ready...

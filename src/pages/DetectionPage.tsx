@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, BookOpen, Camera, ChevronRight, FileImage, ImagePlus, RotateCcw, ScanLine, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
 import { Notice } from '@/components/common/Notice';
 import { IosLargeTitle, IosSection, pillPrimary, pillSecondary } from '@/components/ios/Ios';
 import { AnalyzingOverlay } from '@/components/detection/AnalyzingOverlay';
@@ -35,7 +34,6 @@ export function DetectionPage() {
     const problem = validateImageFile(candidate);
     if (problem) {
       setError(problem);
-      toast.error(problem);
       return;
     }
     // Decode once up-front so renamed or corrupted files are caught before analysis.
@@ -45,7 +43,6 @@ export function DetectionPage() {
     } catch (cause) {
       const message = getErrorMessage(cause, 'This file is not a readable image.');
       setError(message);
-      toast.error(message);
       return;
     } finally {
       URL.revokeObjectURL(probeUrl);
@@ -75,7 +72,6 @@ export function DetectionPage() {
           ? 'The classification server or its trained model is unavailable, so the image cannot be analyzed yet. Check the backend and retry.'
           : 'Still connecting to the classification server. Analysis will be available in a moment.';
       setError(message);
-      toast.error(message);
       return;
     }
 
@@ -91,7 +87,6 @@ export function DetectionPage() {
     } catch (cause) {
       const message = getErrorMessage(cause, 'The image could not be analyzed.');
       setError(message);
-      toast.error(message);
     } finally {
       setAnalyzing(false);
     }
@@ -102,7 +97,7 @@ export function DetectionPage() {
     : !modelReady
       ? status === 'error'
         ? 'The model server is unavailable or still waking up — retrying automatically…'
-        : 'Connecting to the Logistic Regression model server (this can take a minute if it was asleep)…'
+        : 'Connecting to the EfficientNetB3 model server (this can take a minute if it was asleep)…'
       : result
         ? 'This image has already been analyzed. You can view the result or run it again.'
         : 'Ready when you are — nothing is analyzed until you click Analyze Image.';
@@ -112,7 +107,7 @@ export function DetectionPage() {
       <IosLargeTitle
         title="Potato Leaf"
         highlight="Detection"
-        subtitle="Upload or capture a clear photo of a potato leaf, then run the trained Logistic Regression model to classify it as Early Blight or Late Blight."
+        subtitle="Upload or capture a clear photo of a potato leaf, then run the trained EfficientNetB3 model to classify it as Early Blight or Late Blight."
       />
 
       <div data-model-status={status} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
@@ -133,7 +128,6 @@ export function DetectionPage() {
                     onOpenCamera={() => setCameraOpen(true)}
                     onReject={(message) => {
                       setError(message);
-                      toast.error(message);
                     }}
                   />
                 </motion.div>
@@ -149,7 +143,7 @@ export function DetectionPage() {
                     <img
                       src={previewUrl}
                       alt="Selected potato leaf preview"
-                      className="mx-auto max-h-[520px] min-h-[280px] w-full object-contain"
+                      className="mx-auto max-h-[360px] min-h-[240px] w-full object-contain"
                       data-testid="image-preview"
                     />
                     <AnalyzingOverlay active={analyzing} />

@@ -1,58 +1,59 @@
 {
-  "model_version": "LR-20261118-083653",
-  "generated_at": "2026-11-18T08:36:53.092659+00:00",
+  "model_version": "ENB3-20261130-050506",
+  "generated_at": "2026-11-30T05:24:41.400997+00:00",
   "positive_class": "Late Blight",
   "classes": [
     "Early Blight",
     "Late Blight"
   ],
-  "training_accuracy": 0.99625,
-  "testing_accuracy": 0.9825,
-  "precision": 0.9753694581280788,
-  "recall": 0.99,
-  "f1_score": 0.9826302729528535,
-  "macro_f1_score": 0.9824990155696258,
-  "roc_auc": 0.998575,
+  "training_accuracy": 0.9942857142857143,
+  "validation_accuracy": 0.9833333333333333,
+  "testing_accuracy": 0.9966666666666667,
+  "precision": 0.9933774834437086,
+  "recall": 1.0,
+  "f1_score": 0.9966777408637874,
+  "macro_f1_score": 0.9966666296292181,
+  "roc_auc": 0.9996444444444444,
   "confidence_reliability": [
     {
       "range": [
         0.5,
         0.6
       ],
-      "images": 5,
-      "accuracy": 0.6
+      "images": 2,
+      "accuracy": 1.0
     },
     {
       "range": [
         0.6,
         0.7
       ],
-      "images": 7,
-      "accuracy": 0.8571428571428571
+      "images": 3,
+      "accuracy": 1.0
     },
     {
       "range": [
         0.7,
         0.8
       ],
-      "images": 10,
-      "accuracy": 0.9
+      "images": 1,
+      "accuracy": 1.0
     },
     {
       "range": [
         0.8,
         0.9
       ],
-      "images": 8,
-      "accuracy": 1.0
+      "images": 6,
+      "accuracy": 0.8333333333333334
     },
     {
       "range": [
         0.9,
         1.0
       ],
-      "images": 370,
-      "accuracy": 0.9918918918918919
+      "images": 288,
+      "accuracy": 1.0
     }
   ],
   "confusion_matrix": {
@@ -62,116 +63,118 @@
     ],
     "matrix": [
       [
-        195,
-        5
+        149,
+        1
       ],
       [
-        2,
-        198
+        0,
+        150
       ]
     ]
   },
   "classification_report": {
     "per_class": {
       "Early Blight": {
-        "precision": 0.9898477157360406,
-        "recall": 0.975,
-        "f1_score": 0.982367758186398,
-        "support": 200
+        "precision": 1.0,
+        "recall": 0.9933333333333333,
+        "f1_score": 0.9966555183946488,
+        "support": 150
       },
       "Late Blight": {
-        "precision": 0.9753694581280788,
-        "recall": 0.99,
-        "f1_score": 0.9826302729528535,
-        "support": 200
+        "precision": 0.9933774834437086,
+        "recall": 1.0,
+        "f1_score": 0.9966777408637874,
+        "support": 150
       }
     },
     "macro_avg": {
-      "precision": 0.9826085869320598,
-      "recall": 0.9824999999999999,
-      "f1_score": 0.9824990155696258,
-      "support": 400
+      "precision": 0.9966887417218543,
+      "recall": 0.9966666666666666,
+      "f1_score": 0.9966666296292181,
+      "support": 300
     },
     "weighted_avg": {
-      "precision": 0.9826085869320598,
-      "recall": 0.9825,
-      "f1_score": 0.9824990155696258,
-      "support": 400
+      "precision": 0.9966887417218542,
+      "recall": 0.9966666666666667,
+      "f1_score": 0.996666629629218,
+      "support": 300
     }
   },
-  "classification_report_text": "              precision    recall  f1-score   support\n\nEarly Blight     0.9898    0.9750    0.9824       200\n Late Blight     0.9754    0.9900    0.9826       200\n\n    accuracy                         0.9825       400\n   macro avg     0.9826    0.9825    0.9825       400\nweighted avg     0.9826    0.9825    0.9825       400\n",
-  "by_source": {
-    "main_dataset": {
-      "images": 400,
-      "accuracy": 0.9825,
-      "macro_f1_score": 0.9824990155696258,
-      "confusion_matrix": [
-        [
-          195,
-          5
-        ],
-        [
-          2,
-          198
-        ]
-      ]
+  "classification_report_text": "              precision    recall  f1-score   support\n\nEarly Blight     1.0000    0.9933    0.9967       150\n Late Blight     0.9934    1.0000    0.9967       150\n\n    accuracy                         0.9967       300\n   macro avg     0.9967    0.9967    0.9967       300\nweighted avg     0.9967    0.9967    0.9967       300\n",
+  "misclassified": [
+    {
+      "file": "Early_Blight/earlyblt193.jpg",
+      "actual": "Early Blight",
+      "predicted": "Late Blight",
+      "confidence": 0.8798024654388428
     }
-  },
+  ],
   "dataset": {
     "total_images": 2000,
     "class_distribution": {
       "Early Blight": 1000,
       "Late Blight": 1000
     },
-    "source_distribution": {
-      "main_dataset": {
-        "Early Blight": 1000,
-        "Late Blight": 1000
-      }
-    },
-    "training_images": 1600,
-    "testing_images": 400,
+    "training_images": 1400,
+    "validation_images": 300,
+    "testing_images": 300,
     "training_distribution": {
-      "Early Blight": 800,
-      "Late Blight": 800
+      "Early Blight": 700,
+      "Late Blight": 700
+    },
+    "validation_distribution": {
+      "Early Blight": 150,
+      "Late Blight": 150
     },
     "testing_distribution": {
-      "Early Blight": 200,
-      "Late Blight": 200
+      "Early Blight": 150,
+      "Late Blight": 150
     },
     "rejected_files": 0,
-    "duplicate_groups": 0,
-    "images_in_duplicate_groups": 0,
-    "augmented_training_rows": 3200
-  },
-  "field_simulation": {
-    "accuracy": 0.965,
-    "macro_f1_score": 0.9649892779663772,
-    "images": 800,
-    "description": "2 simulated variations (zoomed crop, replaced background, lighting changes) of every held-out test image. A robustness indicator only."
-  },
-  "tuning": {
-    "method": "GridSearchCV",
-    "candidates": 7,
-    "cv_folds": 3,
-    "cv_strategy": "StratifiedGroupKFold on the training split",
-    "scoring": "f1_macro",
-    "search_space": {
-      "C": [
-        0.001,
-        0.003,
-        0.01,
-        0.03,
-        0.1,
-        0.3,
-        1.0
+    "duplicate_groups": 279,
+    "images_in_duplicate_groups": 1079,
+    "label_conflicts": [
+      [
+        "Early_Blight/earlyblt11090.jpg",
+        "Late_Blight/lateblt13297.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt12755.jpg",
+        "Late_Blight/lateblt13297.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt12943.jpg",
+        "Late_Blight/lateblt13297.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt17177.jpg",
+        "Late_Blight/lateblt13297.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt6168.jpg",
+        "Late_Blight/lateblt13290.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt6216.jpg",
+        "Late_Blight/lateblt13297.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt8166.jpg",
+        "Late_Blight/lateblt13290.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt8276.jpg",
+        "Late_Blight/lateblt13290.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt8437.jpg",
+        "Late_Blight/lateblt13297.jpg"
+      ],
+      [
+        "Early_Blight/earlyblt8439.jpg",
+        "Late_Blight/lateblt13297.jpg"
       ]
-    },
-    "best_params": {
-      "C": 0.01
-    },
-    "best_cv_f1_macro": 0.9818782682482124,
-    "best_cv_f1_macro_std": 0.0050879438109871075,
-    "best_cv_train_f1_macro": 0.9971875890125411
-  }
+    ]
+  },
+  "tuning": null
 }

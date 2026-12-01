@@ -4,7 +4,7 @@ import {
   BrainCircuit,
   Crosshair,
   Grid2x2,
-  Layers,
+  LineChart as LineChartIcon,
   RefreshCw,
   Scale,
   ServerCrash,
@@ -12,12 +12,15 @@ import {
   Table2,
   Target,
   Terminal,
+  TrendingDown,
 } from 'lucide-react';
-import { Notice } from '@/components/common/Notice';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ChartLegend } from '@/components/analytics/ChartParts';
+import { BaselineTable } from '@/components/evaluation/BaselineTable';
 import { ConfusionMatrix } from '@/components/evaluation/ConfusionMatrix';
 import { DatasetChart } from '@/components/evaluation/DatasetChart';
+import { ResultsDiscussion } from '@/components/evaluation/ResultsDiscussion';
+import { CurveLegend, TrainingCurveChart } from '@/components/evaluation/TrainingCurveChart';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -32,13 +35,6 @@ type LoadState =
   | { kind: 'ready'; evaluation: ModelEvaluation; info: ModelInfo }
   | { kind: 'untrained'; message: string }
   | { kind: 'error'; message: string };
-
-const SOURCE_LABELS: Record<string, string> = {
-  main_dataset: 'Main dataset',
-  PlantVillage: 'Main dataset (single leaf, plain background)',
-  field_tanzania: 'Field photos (Tanzania smallholder farms)',
-};
-const sourceLabel = (source: string) => SOURCE_LABELS[source] ?? source.replace(/_/g, ' ');
 
 function MetricCard({ label, value, caption, icon }: { label: string; value: number; caption: string; icon: ReactNode }) {
   return (
@@ -81,8 +77,8 @@ function ReportRow({ name, metrics, emphasis }: { name: string; metrics: ClassMe
 function LoadingSkeleton() {
   return (
     <div className="space-y-5" role="status" aria-label="Loading model evaluation">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, index) => (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
           <Skeleton key={index} className="h-[132px] rounded-2xl" />
         ))}
       </div>
@@ -121,7 +117,7 @@ export function ModelEvaluationPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Logistic Regression"
+        eyebrow="EfficientNetB3"
         title="Model Evaluation"
         description="How the trained classifier performed on images it never saw during training. Every value is loaded live from the Python backend."
         actions={refreshButton}
@@ -152,7 +148,7 @@ export function ModelEvaluationPage() {
         <Card padded={false}>
           <EmptyState
             title="The model has not been trained yet"
-            description="Evaluation results appear here after the Logistic Regression is trained on your dataset. Nothing is shown until real results exist."
+            description="Evaluation results appear here after EfficientNetB3 is trained on your dataset. Nothing is shown until real results exist."
             action={
               <div className="w-full max-w-lg rounded-2xl border border-line bg-surface-alt p-4 text-left">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
@@ -165,7 +161,10 @@ export function ModelEvaluationPage() {
                     <code className="font-mono text-xs text-ink">backend/dataset/Late_Blight/</code>
                   </li>
                   <li>
-                    Run <code className="font-mono text-xs text-ink">python train_model.py</code> inside <code className="font-mono text-xs text-ink">backend/</code>
+                    Run <code className="font-mono text-xs text-ink">dataset_preparation.py</code>,{' '}
+                    <code className="font-mono text-xs text-ink">train_model.py</code>,{' '}
+                    <code className="font-mono text-xs text-ink">evaluate_model.py</code> and{' '}
+                    <code className="font-mono text-xs text-ink">export_model.py</code> with Python, in this order, inside <code className="font-mono text-xs text-ink">backend/</code>
                   </li>
                   <li>Click Refresh</li>
                 </ol>
@@ -183,25 +182,19 @@ export function ModelEvaluationPage() {
 function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; info: ModelInfo }) {
   const { dataset, classification_report: report, confusion_matrix: cm, positive_class: positive } = evaluation;
   const testCaption = `On ${dataset.testing_images.toLocaleString()} held-out test images`;
-  const overfitGap = evaluation.training_accuracy - evaluation.testing_accuracy;
+  const { training_history: history, baseline } = evaluation;
+  const selected = history?.stages.find((stage) => stage.name === history.selected_stage);
+  const selectedEpoch = history && selected ? selected.best_epoch + (selected === history.stages[0] ? 0 : history.stages[0].epochs_run) : null;
+  const curveNote = 'One view per image. Only training values include augmentation and dropout.';
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <MetricCard label="Training Accuracy" value={evaluation.training_accuracy} caption={`On ${dataset.training_images.toLocaleString()} training images`} icon={<BrainCircuit />} />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Testing Accuracy" value={evaluation.testing_accuracy} caption={testCaption} icon={<Target />} />
         <MetricCard label="Precision" value={evaluation.precision} caption={`Positive class: ${positive}`} icon={<Crosshair />} />
         <MetricCard label="Recall" value={evaluation.recall} caption={`Positive class: ${positive}`} icon={<Scale />} />
         <MetricCard label="F1-Score" value={evaluation.f1_score} caption={`Positive class: ${positive}`} icon={<Sigma />} />
       </div>
-
-      <Notice tone="info" title="Reading these numbers">
-        Precision, recall, and F1 treat <strong>{positive}</strong> as the positive class; per-class values are in
-        the classification report below. A small
-        {overfitGap > 0 ? ` ${formatPercent(overfitGap)} gap between training and testing accuracy` : ' difference between training and testing accuracy'} is
-        expected; regularisation keeps the Logistic Regression from memorising its training images. These are results on
-        this dataset, not a guarantee for any individual image.
-      </Notice>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <Card className="min-w-0">
@@ -234,29 +227,34 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
         </Card>
       </div>
 
-      {evaluation.by_source && Object.keys(evaluation.by_source).length > 1 && (
-        <Card className="min-w-0">
-          <CardHeader
-            title="Test Accuracy by Image Source"
-            description="The same held-out test split, broken down by where the photos came from"
-            icon={<Layers />}
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {Object.entries(evaluation.by_source).map(([source, stats]) => {
-              const [[ee, el], [le, ll]] = stats.confusion_matrix;
-              return (
-                <div key={source} className="rounded-2xl border border-line bg-surface-alt p-4" data-testid={`source-${source}`}>
-                  <p className="text-sm font-bold text-ink">{sourceLabel(source)}</p>
-                  <p className="text-xs text-ink-faint">{stats.images.toLocaleString()} test images</p>
-                  <p className="tabular mt-2 text-3xl font-extrabold text-ink">{formatPercent(stats.accuracy)}</p>
-                  <p className="text-xs text-ink-muted">accuracy · macro F1 {formatPercent(stats.macro_f1_score)}</p>
-                  <p className="mt-2 text-xs text-ink-faint">
-                    Early Blight: {ee} correct, {el} called Late · Late Blight: {ll} correct, {le} called Early
-                  </p>
-                </div>
-              );
-            })}
+      {history && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card className="min-w-0">
+            <CardHeader title="Training and Validation Accuracy" description={curveNote} icon={<LineChartIcon />} action={<CurveLegend />} />
+            <TrainingCurveChart history={history} metric="accuracy" />
+          </Card>
+          <Card className="min-w-0">
+            <CardHeader
+              title="Training and Validation Loss"
+              description={selectedEpoch ? `One view per image. Lowest validation loss at epoch ${selectedEpoch}; that version is used.` : curveNote}
+              icon={<TrendingDown />}
+              action={<CurveLegend />}
+            />
+            <TrainingCurveChart history={history} metric="loss" />
+          </Card>
+        </div>
+      )}
+
+      {baseline && (
+        <Card padded={false} className="min-w-0 overflow-hidden">
+          <div className="p-5 pb-0 sm:p-6 sm:pb-0">
+            <CardHeader
+              title="Baseline Comparison"
+              description={`Same data split and ${baseline.test_images.toLocaleString()} test images. The baseline is for comparison only. Precision, recall and F1: ${baseline.positive_class}.`}
+              icon={<Scale />}
+            />
           </div>
+          <BaselineTable evaluation={evaluation} baseline={baseline} />
         </Card>
       )}
 
@@ -264,28 +262,15 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
         <Card className="min-w-0">
           <CardHeader
             title="Dataset Distribution"
-            description={`${dataset.total_images.toLocaleString()} images · stratified ${Math.round(info.train_test_split.train * 100)} / ${Math.round(info.train_test_split.test * 100)} split`}
+            description={`${dataset.total_images.toLocaleString()} images (${dataset.class_distribution['Early Blight'].toLocaleString()} Early, ${dataset.class_distribution['Late Blight'].toLocaleString()} Late) · stratified ${Math.round(info.train_test_split.train * 100)} / ${Math.round(info.train_test_split.validation * 100)} / ${Math.round(info.train_test_split.test * 100)} split`}
             icon={<BarChart3 />}
             action={<ChartLegend />}
           />
-          <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-            {[
-              { label: 'Early Blight images', value: dataset.class_distribution['Early Blight'], tone: 'bg-early-soft text-early-ink' },
-              { label: 'Late Blight images', value: dataset.class_distribution['Late Blight'], tone: 'bg-late-soft text-late-ink' },
-              { label: 'Training images', value: dataset.training_images, tone: 'bg-subtle text-ink' },
-              { label: 'Testing images', value: dataset.testing_images, tone: 'bg-subtle text-ink' },
-            ].map((tile) => (
-              <div key={tile.label} className={cn('rounded-xl p-3.5', tile.tone)}>
-                <p className="text-xs font-semibold opacity-80">{tile.label}</p>
-                <p className="tabular mt-1 text-2xl font-extrabold">{tile.value.toLocaleString()}</p>
-              </div>
-            ))}
-          </div>
           <DatasetChart dataset={dataset} />
           <p className="mt-4 text-xs leading-relaxed text-ink-faint">
             {dataset.duplicate_groups > 0
-              ? `${dataset.images_in_duplicate_groups} near-duplicate or augmented images were found in ${dataset.duplicate_groups} groups and kept on the same side of the split.`
-              : 'No near-duplicate or augmented copies were found, so every image was split independently.'}
+              ? `${dataset.images_in_duplicate_groups} images share a leaf with another photo (${dataset.duplicate_groups} groups); each group was kept in one split.`
+              : 'No photos of the same leaf were found, so every image was split independently.'}
             {dataset.rejected_files > 0 && ` ${dataset.rejected_files} unreadable file(s) were skipped.`}
             {dataset.augmented_training_rows
               ? ` Training also used ${dataset.augmented_training_rows.toLocaleString()} augmented copies of the training images (zoom, lighting, background); test images were never augmented for the metrics above.`
@@ -300,18 +285,20 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
             <InfoRow label="Implementation" value={info.implementation} />
             <InfoRow label="Model version" value={<span className="font-mono text-xs">{info.model_version}</span>} />
             <InfoRow label="Training date" value={formatDateTime(info.training_date)} />
-            <InfoRow label="Dataset size" value={`${info.dataset_size.toLocaleString()} images`} />
-            <InfoRow
-              label="Train / test ratio"
-              value={`${(info.train_test_split.actual_train_ratio * 100).toFixed(0)}% / ${(info.train_test_split.actual_test_ratio * 100).toFixed(0)}% (random_state=${info.train_test_split.random_state})`}
-            />
-            <InfoRow label="Regularization (C)" value={info.regularization_c} />
-            <InfoRow label="Feature scaling" value={info.feature_scaling} />
-            <InfoRow label="Features per image" value={info.feature_count.toLocaleString()} />
-            <InfoRow label="Classes" value={info.classes.join(' · ')} />
+            <InfoRow label="Input size" value={`${info.image_size} × ${info.image_size} × 3`} />
+            {info.prediction_views && (
+              <InfoRow
+                label="Prediction views"
+                value={info.prediction_views.map((share) => (share === 1 ? 'Full image' : `${Math.round(share * 100)}% center crop`)).join(' + ')}
+              />
+            )}
+            <InfoRow label="Initial training" value={`${info.epochs.initial_training.run} of max ${info.epochs.initial_training.max} epochs`} />
+            <InfoRow label="Fine-tuning" value={`${info.epochs.fine_tuning.run} of max ${info.epochs.fine_tuning.max} epochs`} />
           </dl>
         </Card>
       </div>
+
+      <ResultsDiscussion evaluation={evaluation} info={info} />
     </div>
   );
 }

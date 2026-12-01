@@ -1,572 +1,225 @@
 """
-Trains the BlightVision Logistic Regression classifier on the images in backend/dataset/.
+Trains EfficientNetB3 with transfer learning (supervised learning on the labelled leaf images).
 
-    python train_model.py                 # train with hyperparameter search (recommended)
-    python train_model.py --no-tune       # train once with the default hyperparameters
-    python train_model.py --dataset PATH  # use a different dataset folder
+    python dataset_preparation.py   # once, or whenever the dataset changes
+    python train_model.py
+    python evaluate_model.py
+    python export_model.py
 
-Expected dataset layout (folder names are matched case-insensitively):
+Stage 1 (at most 30 epochs): the ImageNet layers are frozen, only the new classification head learns.
+Stage 2 (at most 15 epochs): the upper EfficientNetB3 blocks are also trained, with a smaller learning rate.
 
-    dataset/
-      Early_Blight/   *.jpg | *.jpeg | *.png | *.webp | *.bmp   (sub-folders allowed)
-      Late_Blight/    ...
+Training images are drawn so that both classes are equally common and, within a class, every leaf group is
+equally likely. A leaf with many photos therefore does not count more than a leaf with one photo.
 
-Images directly inside a class folder count as source "main_dataset"; images in a sub-folder use the
-sub-folder name as their source (e.g. Early_Blight/field_tanzania/). Test metrics are reported overall
-and per source, so performance on field photos is visible separately.
+Both stages use Adam, sparse categorical crossentropy, EarlyStopping, ModelCheckpoint and ReduceLROnPlateau.
+The epoch with the lowest validation loss of both stages is saved. The test split is never used here.
 
-Outputs (in backend/models/):
-    logistic_regression.joblib   trained model + feature configuration + metadata
-    evaluation.json      metrics computed on the untouched test split
-    model_info.json        algorithm, hyperparameters, dataset and split description
-
-Leakage protection
-------------------
-Augmented copies (flips / 90° rotations) and near-identical photos of the same leaf are detected
-with a rotation/flip-invariant perceptual hash and placed in the same group. The train/test split
-and every cross-validation fold are group-aware, so related images never end up on both sides.
-Training-time augmentation is applied to the training split only. Hyperparameter tuning only ever
-sees the training split; the test split is used exactly once, for the final evaluation.
+Outputs (in models/candidate/; export_model.py moves them to models/ after its checks pass):
+    efficientnetb3.keras, class_names.json, training_history.json
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
-import sys
+import shutil
 import time
-from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-import joblib
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+
+import keras
 import numpy as np
 import pandas as pd
-import sklearn
 from joblib import Parallel, delayed
-from PIL import Image
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix,
-    f1_score,
-    precision_recall_fscore_support,
-    roc_auc_score,
-)
-from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 
-import leaf_guard
 from augmentation import augment
-from feature_extraction import (
-    FEATURE_CONFIG,
-    FEATURE_METHODS,
-    extract_feature_matrix,
-    feature_layout,
-    limit_size,
-    load_rgb_from_path,
-)
+from dataset_preparation import CLASSES, RANDOM_STATE, load_split, log
+from model_architecture import DROPOUT_RATE, FINE_TUNE_FROM, build_model, unfreeze_upper_layers
+from preprocessing import IMAGE_SIZE, load_rgb_from_path, preprocess
 
-BASE_DIR = Path(__file__).resolve().parent
-DEFAULT_DATASET = BASE_DIR / "dataset"
-DEFAULT_OUTPUT = BASE_DIR / "models"
+MODELS_DIR = Path(__file__).resolve().parent / "models"
+CANDIDATE_DIR = MODELS_DIR / "candidate"
+MODEL_NAME = "efficientnetb3.keras"
 
-CLASSES = ["Early Blight", "Late Blight"]
-# Late Blight is the positive class for the binary precision / recall / F1 figures because it is
-# the faster-spreading, more destructive disease – missing it is the costlier error.
-POSITIVE_CLASS = "Late Blight"
-FOLDER_ALIASES = {"earlyblight": "Early Blight", "lateblight": "Late Blight"}
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-ROOT_SOURCE = "main_dataset"
-
-RANDOM_STATE = 42
-TEST_FOLDS = 5  # one of five stratified group folds -> 20 % test
-MODEL_FILE = "logistic_regression.joblib"
-AUGMENT_COPIES = 2  # augmented versions of each TRAINING image (see augmentation.py)
-AUGMENT_SEED = 1_000_000
-STRESS_COPIES = 2  # field-style versions of each TEST image for the robustness check
-STRESS_SEED = 9_000_000
-BATCH = 256  # images per feature-extraction batch (keeps memory low)
-
-# C is the inverse L2 regularisation strength: smaller C = simpler model, less overfitting.
-DEFAULT_C = 0.01  # used with --no-tune; the value the search selected on this dataset
-SEARCH_SPACE = {"C": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]}
+BATCH_SIZE = 16
+INITIAL_EPOCHS = 30
+FINE_TUNE_EPOCHS = 15
+INITIAL_LEARNING_RATE = 1e-3
+FINE_TUNE_LEARNING_RATE = 5e-5
+REDUCE_LR_FACTOR = 0.5
 
 
-def build_model() -> Pipeline:
-    # The features mix CNN embeddings with colour / texture statistics on very different scales, so they are
-    # standardised first. The scaler is part of the saved pipeline and is fitted on training rows only.
-    return Pipeline(
-        [
-            ("scaler", StandardScaler()),
-            (
-                "classifier",
-                LogisticRegression(C=DEFAULT_C, class_weight="balanced", max_iter=5000, random_state=RANDOM_STATE),
-            ),
-        ]
+class LeafSequence(keras.utils.PyDataset):
+    """Loads batches of images. Only the training split is created with training=True (shuffle + augmentation)."""
+
+    def __init__(self, frame: pd.DataFrame, training: bool = False) -> None:
+        super().__init__()
+        self.files = frame["file"].to_numpy()
+        self.targets = frame["target"].to_numpy(dtype=np.int32)
+        self.weights = 1 / frame.groupby("group")["group"].transform("size").to_numpy()
+        self.training = training
+        self.epoch = 0
+        self.order = np.arange(len(self.files))
+        self._shuffle()
+
+    def _shuffle(self) -> None:
+        if not self.training:
+            return
+        rng = np.random.default_rng([RANDOM_STATE, self.epoch])
+        parts = []
+        for target in np.unique(self.targets):
+            index = np.flatnonzero(self.targets == target)
+            chance = self.weights[index] / self.weights[index].sum()  # every leaf group is equally likely
+            parts.append(rng.choice(index, size=len(self.files) // len(CLASSES), p=chance))
+        self.order = rng.permutation(np.concatenate(parts))
+
+    def __len__(self) -> int:
+        return math.ceil(len(self.order) / BATCH_SIZE)
+
+    def _load(self, position: int) -> np.ndarray:
+        rgb = load_rgb_from_path(self.files[self.order[position]])
+        if self.training:  # seeded by position, so an image drawn twice in one epoch gets different changes
+            rgb = augment(rgb, np.random.default_rng([RANDOM_STATE, self.epoch, position]))
+        return preprocess(rgb)
+
+    def __getitem__(self, batch: int) -> tuple[np.ndarray, np.ndarray]:
+        positions = range(batch * BATCH_SIZE, min((batch + 1) * BATCH_SIZE, len(self.order)))
+        images = Parallel(n_jobs=4, prefer="threads")(delayed(self._load)(p) for p in positions)
+        return np.stack(images), self.targets[self.order[list(positions)]]
+
+    def on_epoch_end(self) -> None:
+        self.epoch += 1
+        self._shuffle()
+
+
+def compile_model(model: keras.Model, learning_rate: float) -> None:
+    model.compile(
+        optimizer=keras.optimizers.Adam(learning_rate=learning_rate),
+        loss="sparse_categorical_crossentropy",
+        metrics=["accuracy"],
     )
 
 
-def log(message: str) -> None:
-    print(message, flush=True)
+def callbacks(checkpoint: Path, stop_patience: int, min_learning_rate: float) -> list[keras.callbacks.Callback]:
+    return [
+        keras.callbacks.ModelCheckpoint(str(checkpoint), monitor="val_loss", mode="min", save_best_only=True, verbose=1),
+        keras.callbacks.EarlyStopping(
+            monitor="val_loss", mode="min", patience=stop_patience, restore_best_weights=True, verbose=1
+        ),
+        keras.callbacks.ReduceLROnPlateau(
+            monitor="val_loss", mode="min", factor=REDUCE_LR_FACTOR, patience=2, min_lr=min_learning_rate, verbose=1
+        ),
+    ]
 
 
-# --------------------------------------------------------------------------- dataset loading
-def find_class_folders(dataset: Path) -> dict[str, Path]:
-    if not dataset.is_dir():
-        raise SystemExit(
-            f"\nDataset folder not found: {dataset}\n"
-            "Create it with one sub-folder per class and add your images:\n"
-            "    backend/dataset/Early_Blight/\n"
-            "    backend/dataset/Late_Blight/\n"
-        )
-    found: dict[str, Path] = {}
-    for child in sorted(dataset.iterdir()):
-        if not child.is_dir():
-            continue
-        key = "".join(ch for ch in child.name.lower() if ch.isalnum())
-        label = FOLDER_ALIASES.get(key)
-        if label is None:
-            log(f"  ! Ignoring folder '{child.name}' (not an Early Blight / Late Blight class folder)")
-            continue
-        if label in found:
-            raise SystemExit(f"Two folders map to '{label}': {found[label].name} and {child.name}. Keep only one.")
-        found[label] = child
-    missing = [label for label in CLASSES if label not in found]
-    if missing:
-        raise SystemExit(
-            f"\nMissing class folder(s) for: {', '.join(missing)} in {dataset}\n"
-            "Expected sub-folders named Early_Blight and Late_Blight."
-        )
-    return found
-
-
-def validate_image(path: Path) -> str | None:
-    """Returns an error description, or None if the file is a readable image."""
-    try:
-        with Image.open(path) as img:
-            img.verify()
-        with Image.open(path) as img:
-            img.load()
-            if min(img.size) < 32:
-                return f"too small ({img.size[0]}x{img.size[1]})"
-    except Exception as exc:
-        return f"unreadable ({exc.__class__.__name__})"
-    return None
-
-
-def load_dataset(dataset: Path) -> tuple[pd.DataFrame, list[dict[str, str]]]:
-    folders = find_class_folders(dataset)
-    candidates = []
-    rejected = []
-    for label in CLASSES:
-        for path in sorted(folders[label].rglob("*")):
-            if not path.is_file() or path.name.lower() == "readme.md":
-                continue
-            if path.suffix.lower() not in IMAGE_EXTENSIONS:
-                rejected.append({"file": str(path.relative_to(dataset)), "reason": "not an image extension"})
-                continue
-            relative = path.relative_to(folders[label])
-            source = relative.parts[0] if len(relative.parts) > 1 else ROOT_SOURCE
-            candidates.append((path, label, source))
-    problems = Parallel(n_jobs=-1, prefer="threads")(delayed(validate_image)(path) for path, _, _ in candidates)
-    rows = []
-    for (path, label, source), problem in zip(candidates, problems):
-        if problem:
-            rejected.append({"file": str(path.relative_to(dataset)), "reason": problem})
-        else:
-            rows.append({"path": str(path), "label": label, "source": source})
-    frame = pd.DataFrame(rows)
-    if frame.empty:
-        raise SystemExit("\nNo valid images were found. Place potato leaf images in the class folders and retry.")
-    counts = frame["label"].value_counts()
-    too_few = [label for label in CLASSES if counts.get(label, 0) < TEST_FOLDS * 2]
-    if too_few:
-        raise SystemExit(f"\nNot enough images for: {', '.join(too_few)}. Each class needs at least {TEST_FOLDS * 2} images.")
-    return frame, rejected
-
-
-# --------------------------------------------------------------------------- duplicate grouping
-def _dhash_bits(gray: np.ndarray) -> int:
-    small = np.asarray(Image.fromarray(gray).resize((9, 8), Image.Resampling.LANCZOS), dtype=np.int16)
-    diff = (small[:, 1:] > small[:, :-1]).ravel()
-    return int("".join("1" if bit else "0" for bit in diff), 2)
-
-
-def invariant_hash(path: str) -> int:
-    """Perceptual hash that is identical for an image and its flips / 90° rotations."""
-    with Image.open(path) as img:
-        gray = np.asarray(img.convert("L").resize((64, 64), Image.Resampling.LANCZOS))
-    variants = []
-    for k in range(4):
-        rotated = np.rot90(gray, k)
-        variants.append(_dhash_bits(np.ascontiguousarray(rotated)))
-        variants.append(_dhash_bits(np.ascontiguousarray(np.fliplr(rotated))))
-    return min(variants)
-
-
-_POPCOUNT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
-
-
-def group_near_duplicates(hashes: list[int], max_distance: int = 4) -> np.ndarray:
-    """Union-find over images whose hashes differ in at most `max_distance` bits."""
-    values = np.array(hashes, dtype=np.uint64)
-    parent = list(range(len(values)))
-
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    for i in range(len(values) - 1):
-        xor = (values[i + 1 :] ^ values[i]).view(np.uint8).reshape(-1, 8)
-        distance = _POPCOUNT[xor].sum(axis=1)
-        for j in np.flatnonzero(distance <= max_distance) + i + 1:
-            parent[find(i)] = find(int(j))
-    roots = [find(i) for i in range(len(values))]
-    remap = {root: index for index, root in enumerate(dict.fromkeys(roots))}
-    return np.array([remap[root] for root in roots])
-
-
-# --------------------------------------------------------------------------- features
-def load_limited(path: str) -> np.ndarray:
-    return limit_size(load_rgb_from_path(path), FEATURE_CONFIG)
-
-
-def features_for_images(images: list[np.ndarray], n_jobs: int) -> np.ndarray:
-    return np.vstack([extract_feature_matrix(images[s : s + BATCH], FEATURE_CONFIG, n_jobs=n_jobs) for s in range(0, len(images), BATCH)])
-
-
-def augmented_feature_matrix(images: list[np.ndarray], jobs: list[tuple[int, int, int]], n_jobs: int) -> np.ndarray:
-    """jobs = (image index, donor index, seed). Images are augmented in batches, then featurised."""
-    parts = []
-    for s in range(0, len(jobs), BATCH):
-        batch = Parallel(n_jobs=n_jobs, prefer="threads")(
-            delayed(augment)(images[i], images[d], np.random.default_rng(seed)) for i, d, seed in jobs[s : s + BATCH]
-        )
-        parts.append(extract_feature_matrix(batch, FEATURE_CONFIG, n_jobs=n_jobs))
-        log(f"    {min(s + BATCH, len(jobs))}/{len(jobs)}")
-    return np.vstack(parts)
-
-
-# --------------------------------------------------------------------------- metrics
-def confidence_bins(confidence: np.ndarray, correct: np.ndarray) -> list[dict]:
-    """How often test predictions in each confidence band were actually correct."""
-    bins = []
-    for low, high in [(0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.0001)]:
-        mask = (confidence >= low) & (confidence < high)
-        bins.append(
-            {
-                "range": [low, min(high, 1.0)],
-                "images": int(mask.sum()),
-                "accuracy": float(correct[mask].mean()) if mask.any() else None,
-            }
-        )
-    return bins
-
-
-def per_class_metrics(y_true, y_pred) -> dict:
-    report = classification_report(y_true, y_pred, labels=CLASSES, output_dict=True, zero_division=0)
-
-    def block(key: str) -> dict:
-        return {
-            "precision": report[key]["precision"],
-            "recall": report[key]["recall"],
-            "f1_score": report[key]["f1-score"],
-            "support": int(report[key]["support"]),
-        }
-
+def run_stage(model, name, train_data, val_data, epochs, learning_rate, patience, checkpoint) -> dict:
+    compile_model(model, learning_rate)
+    started = time.perf_counter()
+    result = model.fit(
+        train_data,
+        validation_data=val_data,
+        epochs=epochs,
+        callbacks=callbacks(checkpoint, patience, learning_rate / 100),
+        verbose=2,
+    )
+    history = {key: [float(v) for v in values] for key, values in result.history.items()}
+    best = int(np.argmin(history["val_loss"]))
     return {
-        "per_class": {label: block(label) for label in CLASSES},
-        "macro_avg": block("macro avg"),
-        "weighted_avg": block("weighted avg"),
-        "text": classification_report(y_true, y_pred, labels=CLASSES, digits=4, zero_division=0),
+        "name": name,
+        "max_epochs": epochs,
+        "epochs_run": len(history["loss"]),
+        "initial_learning_rate": learning_rate,
+        "best_epoch": best + 1,
+        "best_val_loss": history["val_loss"][best],
+        "best_val_accuracy": history["val_accuracy"][best],
+        "seconds": round(time.perf_counter() - started, 1),
+        "history": history,
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train the BlightVision Logistic Regression classifier.")
-    parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="Folder containing Early_Blight/ and Late_Blight/")
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Where to write the model and reports")
-    parser.add_argument("--no-tune", action="store_true", help=f"Skip the C search and use C = {DEFAULT_C}")
-    parser.add_argument("--cv", type=int, default=3, help="Cross-validation folds for tuning (default 3)")
-    parser.add_argument(
-        "--augment", type=int, default=AUGMENT_COPIES, help=f"Augmented copies per TRAINING image (default {AUGMENT_COPIES}, 0 = off)"
-    )
-    parser.add_argument("--n-jobs", type=int, default=-1, help="CPU cores to use (-1 = all)")
+    parser = argparse.ArgumentParser(description="Train EfficientNetB3 (transfer learning + fine-tuning).")
+    parser.add_argument("--epochs", type=int, default=INITIAL_EPOCHS, help="Maximum stage 1 epochs (default 30)")
+    parser.add_argument("--fine-tune-epochs", type=int, default=FINE_TUNE_EPOCHS, help="Maximum stage 2 epochs (default 15)")
     args = parser.parse_args()
+    if not 1 <= args.epochs <= INITIAL_EPOCHS or not 1 <= args.fine_tune_epochs <= FINE_TUNE_EPOCHS:
+        parser.error(f"use 1-{INITIAL_EPOCHS} initial epochs and 1-{FINE_TUNE_EPOCHS} fine-tuning epochs")
 
+    keras.utils.set_random_seed(RANDOM_STATE)
     started = time.perf_counter()
-    dataset = args.dataset.resolve()
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
+    frame, summary = load_split()
+    log(f"Images per split and class: {summary['counts']}")
 
-    log(f"\n[1/7] Loading dataset from {dataset}")
-    frame, rejected = load_dataset(dataset)
-    for item in rejected[:20]:
-        log(f"  ! Skipped {item['file']}: {item['reason']}")
-    if len(rejected) > 20:
-        log(f"  ! ... and {len(rejected) - 20} more skipped files")
-    class_counts = {label: int((frame["label"] == label).sum()) for label in CLASSES}
-    source_counts = {
-        source: {label: int(((frame["source"] == source) & (frame["label"] == label)).sum()) for label in CLASSES}
-        for source in sorted(frame["source"].unique())
-    }
-    log(f"  Valid images: {len(frame)}  ({', '.join(f'{k}: {v}' for k, v in class_counts.items())})")
-    for source, counts in source_counts.items():
-        log(f"    source '{source}': {counts}")
+    train_data = LeafSequence(frame[frame["split"] == "train"], training=True)
+    val_data = LeafSequence(frame[frame["split"] == "validation"])
 
-    log("\n[2/7] Grouping duplicate / augmented images to prevent data leakage")
-    hashes = Parallel(n_jobs=args.n_jobs)(delayed(invariant_hash)(path) for path in frame["path"])
-    groups = group_near_duplicates(hashes)
-    group_sizes = Counter(groups)
-    multi = [size for size in group_sizes.values() if size > 1]
-    mixed_label_groups = int(frame.groupby(groups)["label"].nunique().gt(1).sum())
-    log(f"  {len(group_sizes)} groups · {len(multi)} groups contain related images ({sum(multi)} images)")
-    if mixed_label_groups:
-        log(f"  ! {mixed_label_groups} near-duplicate group(s) contain images from BOTH classes – check for mislabelled files.")
+    if CANDIDATE_DIR.exists():  # left over from an earlier run; the live model in models/ is not touched
+        shutil.rmtree(CANDIDATE_DIR)
+    CANDIDATE_DIR.mkdir(parents=True)
+    checkpoints = [CANDIDATE_DIR / "stage1.keras", CANDIDATE_DIR / "stage2.keras"]
 
-    log("\n[3/7] Extracting features (pretrained CNN + colour, HOG, LBP, GLCM, lesions)")
-    if FEATURE_CONFIG.get("cnn"):
-        import cnn_features
+    model = build_model(len(CLASSES))
+    log("\nStage 1: training the classification head (EfficientNetB3 frozen)")
+    stage1 = run_stage(model, "initial_training", train_data, val_data, args.epochs, INITIAL_LEARNING_RATE, 6, checkpoints[0])
 
-        if not cnn_features.onnx_path(FEATURE_CONFIG["cnn"]["backbone"]).exists():
-            log(f"  Exporting the CNN feature extractor to {cnn_features.export_onnx(FEATURE_CONFIG['cnn']['backbone'])}")
-        log(f"  CNN runtime: {cnn_features.runtime_name(FEATURE_CONFIG['cnn'])} (the deployed API uses the same ONNX file)")
-    paths = frame["path"].to_numpy()
-    images = Parallel(n_jobs=args.n_jobs, prefer="threads")(delayed(load_limited)(path) for path in paths)
-    X = features_for_images(images, args.n_jobs)
-    y = frame["label"].to_numpy()
-    sources = frame["source"].to_numpy()
-    log(f"  Feature matrix: {X.shape[0]} images x {X.shape[1]} features")
+    model = keras.models.load_model(checkpoints[0])  # fine-tuning starts from the best stage 1 epoch
+    unfrozen = unfreeze_upper_layers(model)
+    log(f"\nStage 2: fine-tuning from {FINE_TUNE_FROM} upwards ({unfrozen} layers unfrozen; BatchNormalization stays frozen)")
+    stage2 = run_stage(
+        model, "fine_tuning", train_data, val_data, args.fine_tune_epochs, FINE_TUNE_LEARNING_RATE, 4, checkpoints[1]
+    )
 
-    log("\n[4/7] Splitting 80 % train / 20 % test (stratified by class and source, group-aware, random_state=42)")
-    strata = np.array([f"{label}|{source}" for label, source in zip(y, sources)])
-    splitter = StratifiedGroupKFold(n_splits=TEST_FOLDS, shuffle=True, random_state=RANDOM_STATE)
-    train_idx, test_idx = next(splitter.split(X, strata, groups))
-    assert not set(groups[train_idx]) & set(groups[test_idx]), "group leakage between train and test"
-    X_train, X_test, y_train, y_test = X[train_idx], X[test_idx], y[train_idx], y[test_idx]
-    groups_train = groups[train_idx]
-    log(f"  Training images: {len(train_idx)} · Testing images: {len(test_idx)}")
-
-    if args.augment > 0:
-        log(f"\n[5/7] Augmenting the TRAINING split only ({args.augment} copies per image: zoom/crop, rotation, colour, background)")
-        jobs = [
-            (int(i), int(train_idx[(j * 7919 + k * 104729 + 13) % len(train_idx)]), AUGMENT_SEED + j * 100 + k)
-            for j, i in enumerate(train_idx)
-            for k in range(args.augment)
-        ]
-        X_aug = augmented_feature_matrix(images, jobs, args.n_jobs)
-        X_fit = np.vstack([X_train, X_aug])
-        y_fit = np.concatenate([y_train, np.repeat(y_train, args.augment)])
-        groups_fit = np.concatenate([groups_train, np.repeat(groups_train, args.augment)])  # copies stay in their CV group
-        log(f"  Training rows: {len(train_idx)} original + {len(X_aug)} augmented = {len(X_fit)}")
-    else:
-        log("\n[5/7] Augmentation disabled (--augment 0)")
-        X_fit, y_fit, groups_fit = X_train, y_train, groups_train
-
-    log("\n[6/7] Training Logistic Regression (StandardScaler + L2-regularised LogisticRegression)")
-    # Logistic Regression's predict_proba comes from the logistic (sigmoid) function and is fitted by
-    # minimising log loss, so its probabilities need no separate calibration step.
-    tuning: dict | None = None
-    if args.no_tune:
-        model = build_model().fit(X_fit, y_fit)
-        log(f"  Using C = {DEFAULT_C}")
-    else:
-        cv = StratifiedGroupKFold(n_splits=args.cv, shuffle=True, random_state=RANDOM_STATE)
-        search = GridSearchCV(
-            build_model(),
-            {f"classifier__{key}": values for key, values in SEARCH_SPACE.items()},
-            scoring="f1_macro",
-            cv=cv,
-            n_jobs=args.n_jobs,
-            refit=True,
-            return_train_score=True,
-            verbose=1,
-        )
-        candidates = len(SEARCH_SPACE["C"])
-        log(f"  GridSearchCV: {candidates} values of C x {args.cv} group-aware folds on the TRAINING split only")
-        search.fit(X_fit, y_fit, groups=groups_fit)
-        model = search.best_estimator_
-        best = search.best_index_
-        best_params = {key.removeprefix("classifier__"): value for key, value in search.best_params_.items()}
-        tuning = {
-            "method": "GridSearchCV",
-            "candidates": candidates,
-            "cv_folds": args.cv,
-            "cv_strategy": "StratifiedGroupKFold on the training split",
-            "scoring": "f1_macro",
-            "search_space": SEARCH_SPACE,
-            "best_params": best_params,
-            "best_cv_f1_macro": float(search.best_score_),
-            "best_cv_f1_macro_std": float(search.cv_results_["std_test_score"][best]),
-            "best_cv_train_f1_macro": float(search.cv_results_["mean_train_score"][best]),
-        }
-        log(f"  Best params: {best_params}")
-        log(f"  Cross-validated macro F1 (training split): {search.best_score_:.4f}")
-
-    classifier: LogisticRegression = model.named_steps["classifier"]
-
-    log("\n[7/7] Evaluating on the untouched test split")
-    train_pred = model.predict(X_train)
-    test_pred = model.predict(X_test)
-    test_proba = model.predict_proba(X_test)
-    positive_column = list(model.classes_).index(POSITIVE_CLASS)
-    precision, recall, f1, _ = precision_recall_fscore_support(y_test, test_pred, average="binary", pos_label=POSITIVE_CLASS, zero_division=0)
-    cm = confusion_matrix(y_test, test_pred, labels=CLASSES)
-    report = per_class_metrics(y_test, test_pred)
-
-    test_sources = sources[test_idx]
-    by_source = {}
-    for source in sorted(set(test_sources)):
-        mask = test_sources == source
-        by_source[source] = {
-            "images": int(mask.sum()),
-            "accuracy": float(accuracy_score(y_test[mask], test_pred[mask])),
-            "macro_f1_score": float(f1_score(y_test[mask], test_pred[mask], average="macro", labels=CLASSES, zero_division=0)),
-            "confusion_matrix": confusion_matrix(y_test[mask], test_pred[mask], labels=CLASSES).tolist(),
-        }
-
-    # Field-style stress test: close-up / background-swapped / re-lit versions of the TEST images
-    # (backgrounds borrowed from other test images only). Reported separately – it is a simulation.
-    stress_jobs = [
-        (int(i), int(test_idx[(j * 31 + k * 17 + 5) % len(test_idx)]), STRESS_SEED + j * 10 + k)
-        for j, i in enumerate(test_idx)
-        for k in range(STRESS_COPIES)
-    ]
-    log("  Field-style stress test:")
-    X_stress = augmented_feature_matrix(images, stress_jobs, args.n_jobs)
-    y_stress = np.repeat(y_test, STRESS_COPIES)
-    stress_pred = model.predict(X_stress)
-    field_simulation = {
-        "accuracy": float(accuracy_score(y_stress, stress_pred)),
-        "macro_f1_score": float(f1_score(y_stress, stress_pred, average="macro")),
-        "images": int(len(y_stress)),
-        "description": (
-            f"{STRESS_COPIES} simulated variations (zoomed crop, replaced background, lighting changes) "
-            "of every held-out test image. A robustness indicator only."
-        ),
-    }
+    stages = [stage1, stage2]
+    best = int(np.argmin([stage["best_val_loss"] for stage in stages]))
+    # The checkpoints also contain Adam's optimizer state, which predictions do not need and which makes the
+    # fine-tuned file larger than GitHub's 100 MB limit. The final model is saved without it.
+    final_model = keras.models.load_model(checkpoints[best], compile=False)
+    final_model.save(CANDIDATE_DIR / MODEL_NAME, include_optimizer=False)
+    for checkpoint in checkpoints:
+        checkpoint.unlink()
 
     trained_at = datetime.now(timezone.utc)
-    model_version = f"LR-{trained_at:%Y%m%d-%H%M%S}"
-    params = {key: classifier.get_params()[key] for key in ["C", "penalty", "solver", "class_weight", "max_iter", "random_state"]}
-    params["feature_scaling"] = "StandardScaler"
-    train_counts = {label: int((y_train == label).sum()) for label in CLASSES}
-    test_counts = {label: int((y_test == label).sum()) for label in CLASSES}
-
-    evaluation = {
-        "model_version": model_version,
-        "generated_at": trained_at.isoformat(),
-        "positive_class": POSITIVE_CLASS,
-        "classes": CLASSES,
-        "training_accuracy": float(accuracy_score(y_train, train_pred)),
-        "testing_accuracy": float(accuracy_score(y_test, test_pred)),
-        "precision": float(precision),
-        "recall": float(recall),
-        "f1_score": float(f1),
-        "macro_f1_score": float(f1_score(y_test, test_pred, average="macro")),
-        "roc_auc": float(roc_auc_score((y_test == POSITIVE_CLASS).astype(int), test_proba[:, positive_column])),
-        "confidence_reliability": confidence_bins(test_proba.max(axis=1), test_pred == y_test),
-        "confusion_matrix": {"labels": CLASSES, "matrix": cm.tolist()},  # rows = actual, columns = predicted
-        "classification_report": {k: v for k, v in report.items() if k != "text"},
-        "classification_report_text": report["text"],
-        "by_source": by_source,
-        "dataset": {
-            "total_images": int(len(frame)),
-            "class_distribution": class_counts,
-            "source_distribution": source_counts,
-            "training_images": int(len(train_idx)),
-            "testing_images": int(len(test_idx)),
-            "training_distribution": train_counts,
-            "testing_distribution": test_counts,
-            "rejected_files": len(rejected),
-            "duplicate_groups": len(multi),
-            "images_in_duplicate_groups": int(sum(multi)),
-            "augmented_training_rows": int(len(X_fit) - len(X_train)),
-        },
-        "field_simulation": field_simulation,
-        "tuning": tuning,
-    }
-
-    info = {
-        "algorithm": "Logistic Regression",
-        "implementation": f"scikit-learn {sklearn.__version__} LogisticRegression",
-        "model_version": model_version,
-        "training_date": trained_at.isoformat(),
-        "classes": CLASSES,
-        "dataset_size": int(len(frame)),
-        "train_test_split": {
-            "train": 0.8,
-            "test": 0.2,
-            "actual_train_ratio": round(len(train_idx) / len(frame), 4),
-            "actual_test_ratio": round(len(test_idx) / len(frame), 4),
-            "strategy": "StratifiedGroupKFold (5 folds, one held out as test) – stratified by class and source, duplicate-aware",
+    record = {
+        "model_version": f"ENB3-{trained_at:%Y%m%d-%H%M%S}",
+        "trained_at": trained_at.isoformat(),
+        "keras_version": keras.__version__,
+        "split_created_at": summary["created_at"],
+        "selected_stage": stages[best]["name"],
+        "selection_rule": "lowest validation loss",
+        "hyperparameters": {
+            "optimizer": "Adam",
+            "loss": "sparse_categorical_crossentropy",
+            "batch_size": BATCH_SIZE,
+            "dropout": DROPOUT_RATE,
+            "initial_learning_rate": INITIAL_LEARNING_RATE,
+            "fine_tune_learning_rate": FINE_TUNE_LEARNING_RATE,
+            "fine_tune_from": FINE_TUNE_FROM,
+            "reduce_lr_factor": REDUCE_LR_FACTOR,
+            "sampling": "class-balanced, every leaf group equally likely",
+            "max_initial_epochs": args.epochs,
+            "max_fine_tune_epochs": args.fine_tune_epochs,
             "random_state": RANDOM_STATE,
         },
-        "regularization_c": float(classifier.C),
-        "feature_scaling": "StandardScaler (fitted on the training split)",
-        "hyperparameters": params,
-        "feature_extraction": FEATURE_METHODS,
-        "feature_count": int(X.shape[1]),
-        "feature_layout": feature_layout(),
-        "feature_config": FEATURE_CONFIG,
-        "image_size": FEATURE_CONFIG["cnn"]["input_size"] if FEATURE_CONFIG.get("cnn") else FEATURE_CONFIG["image_size"],
-        "tuned": tuning is not None,
-        "augmentation": {
-            "copies_per_training_image": args.augment,
-            "applied_to": "training split only",
-            "transforms": ["random zoom / crop", "90° rotations and flips", "brightness / contrast / saturation", "occasional blur", "background replacement with blurred real leaf tissue"],
-        },
+        "image_size": IMAGE_SIZE,
         "training_seconds": round(time.perf_counter() - started, 1),
+        "stages": stages,
     }
+    (CANDIDATE_DIR / "class_names.json").write_text(json.dumps(CLASSES, indent=2), encoding="utf-8")
+    (CANDIDATE_DIR / "training_history.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
-    bundle = {
-        "model": model,
-        "classes": CLASSES,
-        "feature_config": FEATURE_CONFIG,
-        "model_version": model_version,
-        "trained_at": trained_at.isoformat(),
-        "sklearn_version": sklearn.__version__,
-    }
-    # Write to temporary files first so a running API never reads a half-written model.
-    for name, writer in [
-        (MODEL_FILE, lambda p: joblib.dump(bundle, p, compress=3)),
-        ("evaluation.json", lambda p: p.write_text(json.dumps(evaluation, indent=2), encoding="utf-8")),
-        ("model_info.json", lambda p: p.write_text(json.dumps(info, indent=2), encoding="utf-8")),
-    ]:
-        tmp = output / f".{name}.tmp"
-        writer(tmp)
-        os.replace(tmp, output / name)
-
-    if FEATURE_CONFIG.get("cnn"):
-        # Leaf guard: lets the API reject photos that are not potato blight leaves (see leaf_guard.py).
-        dim = int(FEATURE_CONFIG["cnn"]["dim"])
-        guard = leaf_guard.build(
-            fit_rows=X_fit[:, :dim],
-            holdout_rows=np.vstack([X_test[:, :dim], X_stress[:, :dim]]),
-            all_rows=np.vstack([X[:, :dim], X_fit[len(train_idx) :, :dim], X_stress[:, :dim]]),
-            shares=np.array([leaf_guard.plant_share(img) for img in images]),
+    for stage in stages:
+        log(
+            f"{stage['name']}: {stage['epochs_run']} of max {stage['max_epochs']} epochs, best epoch {stage['best_epoch']}, "
+            f"val_loss {stage['best_val_loss']:.4f}, val_accuracy {stage['best_val_accuracy']:.4f}"
         )
-        leaf_guard.save(guard, output / leaf_guard.GUARD_PATH.name)
-        log(f"Leaf guard saved (distance threshold {float(guard['threshold']):.1f})")
-
-    log("\n" + report["text"])
-    log("Confusion matrix (rows = actual, columns = predicted):")
-    log(pd.DataFrame(cm, index=[f"actual {c}" for c in CLASSES], columns=[f"pred {c}" for c in CLASSES]).to_string())
-    log(f"\nTraining accuracy : {evaluation['training_accuracy']:.4f}")
-    log(f"Testing accuracy  : {evaluation['testing_accuracy']:.4f}")
-    log(f"Precision / Recall / F1 (positive = {POSITIVE_CLASS}): {precision:.4f} / {recall:.4f} / {f1:.4f}")
-    for source, stats in by_source.items():
-        log(f"  Test accuracy on '{source}' images ({stats['images']}): {stats['accuracy']:.4f}")
-    log(f"Field-style stress test ({field_simulation['images']} simulated images): accuracy {field_simulation['accuracy']:.4f}")
-    log(f"\nSaved {MODEL_FILE}, evaluation.json and model_info.json to {output}")
-    log(f"Model version {model_version} · finished in {info['training_seconds']} s\n")
+    log(f"Selected: {record['selected_stage']} | version {record['model_version']} | {record['training_seconds'] / 60:.1f} min")
+    log("Next: python evaluate_model.py")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

@@ -272,7 +272,7 @@ function ApplicationCard() {
         <InfoRow label="Application" value={`${APP_NAME} – ${APP_TAGLINE}`} />
         <InfoRow label="Version" value={APP_VERSION} />
         <InfoRow label="Interface" value="React · TypeScript · Tailwind CSS" />
-        <InfoRow label="AI runtime" value="Python · FastAPI · scikit-learn Logistic Regression" />
+        <InfoRow label="AI runtime" value="Python · Flask · EfficientNetB3 (TensorFlow/Keras, ONNX Runtime)" />
         <InfoRow label="Data backend" value="Supabase Auth · PostgreSQL · Storage" />
       </dl>
     </Card>

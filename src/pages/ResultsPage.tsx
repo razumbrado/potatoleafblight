@@ -98,7 +98,7 @@ export function ResultsPage() {
       <PageHeader
         eyebrow="Classification report"
         title="Classification Result"
-        description="Probabilities below are the direct predict_proba() outputs of the trained Logistic Regression for this image."
+        description="Probabilities below are the direct softmax outputs of the trained EfficientNetB3 model for this image."
         actionsClassName="w-full flex-nowrap sm:w-auto"
         actions={
           <>

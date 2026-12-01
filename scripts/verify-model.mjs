@@ -1,13 +1,13 @@
 // Smoke test: drives the running app in a real browser, analyzes one or more images through the
-// Python Logistic Regression backend, and checks that the percentages shown on the results page are
-// exactly the backend's own predict_proba() outputs (formatted to two decimals).
+// Python EfficientNetB3 Flask API, and checks that the percentages shown on the results page are
+// exactly the backend's own softmax outputs (formatted to two decimals).
 //
 // Usage:
-//   1. Start the backend:   cd backend && .venv\Scripts\python -m uvicorn main:app --port 8000
+//   1. Start the backend:   cd backend && .venv\Scripts\python app.py
 //   2. Start the frontend:  npm run dev
 //   3. npm run verify:model -- [baseUrl] [image ...]
 //
-// Defaults: http://localhost:5173, the API from VITE_API_BASE_URL (or http://localhost:8000),
+// Defaults: http://localhost:5173, the API from VITE_API_BASE_URL environment variable (or http://localhost:8001),
 // and the two sample photos in public/images. Uses your installed Microsoft Edge or Google Chrome.
 
 import { chromium } from 'playwright-core';
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const baseUrl = args[0]?.startsWith('http') ? args.shift() : 'http://localhost:5173';
-const apiUrl = (process.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const apiUrl = (process.env.VITE_API_BASE_URL || 'http://localhost:8001').replace(/\/+$/, '');
 const images = args.length > 0 ? args.map((p) => path.resolve(p)) : ['early-blight.jpg', 'late-blight.jpg'].map((f) => path.join(root, 'public', 'images', f));
 
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };

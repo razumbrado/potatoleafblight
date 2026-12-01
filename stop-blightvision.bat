@@ -7,7 +7,7 @@ echo.
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$stopped = 0;" ^
-  "$windows = Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'uvicorn main:app|npm run dev' };" ^
+  "$windows = Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" | Where-Object { $_.CommandLine -match 'python.exe app\.py|npm run dev' };" ^
   "foreach ($w in $windows) { & taskkill.exe /PID $w.ProcessId /T /F *> $null; $stopped++ }" ^
   "foreach ($port in 8001, 5173, 5174) {" ^
   "  $ids = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique;" ^

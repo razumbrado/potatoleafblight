@@ -70,7 +70,7 @@ export function getErrorMessage(error: unknown, fallback = 'Something went wrong
  */
 export function describeScanModel(scan: { model_name?: string | null; model_version?: string | null }) {
   if (!scan.model_version) return { legacy: true, label: 'Legacy model (Teachable Machine)' };
-  return { legacy: false, label: `${scan.model_name ?? 'Logistic Regression'} ·${scan.model_version}` };
+  return { legacy: false, label: `${scan.model_name ?? 'BlightVision model'} ·${scan.model_version}` };
 }
 
 /** yyyy-mm-dd in local time, for <input type="date"> values and day bucketing. */

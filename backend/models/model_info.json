@@ -1,111 +1,64 @@
 {
-  "algorithm": "Logistic Regression",
-  "implementation": "scikit-learn 1.6.1 LogisticRegression",
-  "model_version": "LR-20261118-083653",
-  "training_date": "2026-11-18T08:36:53.092659+00:00",
+  "algorithm": "EfficientNetB3",
+  "implementation": "TensorFlow 2.19.0 / Keras 3.9.2",
+  "model_version": "ENB3-20261130-050506",
+  "training_date": "2026-11-30T05:05:06.538425+00:00",
   "classes": [
     "Early Blight",
     "Late Blight"
   ],
   "dataset_size": 2000,
   "train_test_split": {
-    "train": 0.8,
-    "test": 0.2,
-    "actual_train_ratio": 0.8,
-    "actual_test_ratio": 0.2,
-    "strategy": "StratifiedGroupKFold (5 folds, one held out as test) \u2013 stratified by class and source, duplicate-aware",
+    "train": 0.7,
+    "validation": 0.15,
+    "test": 0.15,
+    "actual_train_ratio": 0.7,
+    "actual_validation_ratio": 0.15,
+    "actual_test_ratio": 0.15,
+    "strategy": "Stratified 70 / 15 / 15 split by class, group-aware: photos of the same leaf stay together",
     "random_state": 42
   },
-  "regularization_c": 0.01,
-  "feature_scaling": "StandardScaler (fitted on the training split)",
+  "architecture": "EfficientNetB3 (ImageNet weights, include_top=False) + Global Average Pooling + Dropout + Dense (2, softmax)",
+  "learning_type": "Supervised learning with transfer learning and fine-tuning",
   "hyperparameters": {
-    "C": 0.01,
-    "penalty": "l2",
-    "solver": "lbfgs",
-    "class_weight": "balanced",
-    "max_iter": 5000,
-    "random_state": 42,
-    "feature_scaling": "StandardScaler"
+    "optimizer": "Adam",
+    "loss": "sparse_categorical_crossentropy",
+    "batch_size": 16,
+    "dropout": 0.3,
+    "initial_learning_rate": 0.001,
+    "fine_tune_learning_rate": 5e-05,
+    "fine_tune_from": "block6a",
+    "reduce_lr_factor": 0.5,
+    "sampling": "class-balanced, every leaf group equally likely",
+    "max_initial_epochs": 30,
+    "max_fine_tune_epochs": 15,
+    "random_state": 42
   },
-  "feature_extraction": [
-    "Deep features from a frozen, ImageNet-pretrained EfficientNet-B0 CNN (1,280 values; classification head removed)",
-    "Colour histograms (HSV + CIELAB, 32 bins per channel)",
-    "Colour moments (mean, standard deviation, skewness per HSV / CIELAB channel)",
-    "Histogram of Oriented Gradients (HOG)",
-    "Local Binary Patterns (uniform, two radii)",
-    "Grey-Level Co-occurrence Matrix (GLCM) texture statistics",
-    "Lesion features (colour of diseased tissue, lesion count, size distribution, circularity, solidity)"
+  "image_size": 300,
+  "prediction_views": [
+    1.0,
+    0.7
   ],
-  "feature_count": 1971,
-  "feature_layout": {
-    "cnn_efficientnet_b0": 1280,
-    "color_histograms": 192,
-    "color_moments": 18,
-    "hog": 324,
-    "lbp": 28,
-    "glcm": 12,
-    "lesion": 117
-  },
-  "feature_config": {
-    "version": 4,
-    "cnn": {
-      "backbone": "efficientnet_b0",
-      "input_size": 224,
-      "dim": 1280
+  "parameters": 10786609,
+  "selected_stage": "fine_tuning",
+  "epochs": {
+    "initial_training": {
+      "run": 17,
+      "max": 30
     },
-    "handcrafted": true,
-    "max_side": 384,
-    "image_size": 128,
-    "color_hist_bins": 32,
-    "hog": {
-      "orientations": 9,
-      "pixels_per_cell": [
-        32,
-        32
-      ],
-      "cells_per_block": [
-        2,
-        2
-      ],
-      "block_norm": "L2-Hys"
-    },
-    "lbp": [
-      {
-        "points": 8,
-        "radius": 1
-      },
-      {
-        "points": 16,
-        "radius": 2
-      }
-    ],
-    "glcm": {
-      "distances": [
-        1,
-        3
-      ],
-      "angles_deg": [
-        0,
-        45,
-        90,
-        135
-      ],
-      "levels": 64
-    },
-    "lesion_features": true
+    "fine_tuning": {
+      "run": 8,
+      "max": 15
+    }
   },
-  "image_size": 224,
-  "tuned": true,
-  "augmentation": {
-    "copies_per_training_image": 2,
-    "applied_to": "training split only",
-    "transforms": [
-      "random zoom / crop",
-      "90\u00b0 rotations and flips",
-      "brightness / contrast / saturation",
-      "occasional blur",
-      "background replacement with blurred real leaf tissue"
-    ]
+  "training_seconds": 3755.3,
+  "onnx_check": {
+    "images": 600,
+    "changed_classes": 0,
+    "max_probability_difference": 1.5795230865478516e-06
   },
-  "training_seconds": 213.8
+  "leaf_guard": {
+    "test_images": 300,
+    "test_images_rejected": 0
+  }
 }

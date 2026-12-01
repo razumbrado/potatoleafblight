@@ -23,7 +23,7 @@ export interface ResultReportProps {
   dateIso: string;
   /** Extra line under the date, e.g. "Saved to your history". */
   statusLabel?: string;
-  /** Which model produced the result, e.g. "Logistic Regression · LR-20261118-101500". */
+  /** Which model produced the result, e.g. "EfficientNetB3 · ENB3-20261130-101500". */
   modelLabel: string;
   /** True for scans saved with the earlier Teachable Machine model. */
   legacyModel?: boolean;

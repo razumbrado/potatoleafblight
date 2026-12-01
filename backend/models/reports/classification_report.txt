@@ -1,0 +1,8 @@
+              precision    recall  f1-score   support
+
+Early Blight     1.0000    0.9933    0.9967       150
+ Late Blight     0.9934    1.0000    0.9967       150
+
+    accuracy                         0.9967       300
+   macro avg     0.9967    0.9967    0.9967       300
+weighted avg     0.9967    0.9967    0.9967       300

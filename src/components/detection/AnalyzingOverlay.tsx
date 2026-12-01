@@ -33,7 +33,7 @@ export function AnalyzingOverlay({ active }: { active: boolean }) {
             <ScanLine className="h-5 w-5 text-soft" aria-hidden />
             <div className="text-left">
               <p className="text-sm font-bold">Analyzing leaf image…</p>
-              <p className="text-xs text-white/70">Extracting features and running the Logistic Regression</p>
+              <p className="text-xs text-white/70">Preparing the image and running EfficientNetB3</p>
             </div>
           </motion.div>
         </motion.div>

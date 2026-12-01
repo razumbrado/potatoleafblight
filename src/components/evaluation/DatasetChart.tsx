@@ -2,13 +2,18 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { AXIS_TICK, ChartFrame, ChartTooltip, GRID_STROKE, SERIES } from '@/components/analytics/ChartParts';
 import type { ModelEvaluation } from '@/types';
 
-/** Images per class in the training and testing splits, exactly as recorded by train_model.py. */
+/** Images per class in the training, validation and testing splits, exactly as recorded by evaluate_model.py. */
 export function DatasetChart({ dataset }: { dataset: ModelEvaluation['dataset'] }) {
   const data = [
     {
       label: `Training (${dataset.training_images})`,
       early: dataset.training_distribution['Early Blight'],
       late: dataset.training_distribution['Late Blight'],
+    },
+    {
+      label: `Validation (${dataset.validation_images})`,
+      early: dataset.validation_distribution['Early Blight'],
+      late: dataset.validation_distribution['Late Blight'],
     },
     {
       label: `Testing (${dataset.testing_images})`,

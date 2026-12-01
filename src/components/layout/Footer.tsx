@@ -38,9 +38,9 @@ export function Footer() {
           <div>
             <Logo tone="onDark" showTagline />
             <p className="mt-5 max-w-sm text-sm leading-relaxed text-white/65">
-              BlightVision is a potato leaf blight classification system. A scikit-learn Logistic Regression model, served by a Python
-              FastAPI backend, classifies leaf photos as Early Blight or Late Blight from features extracted by a
-              pretrained CNN and colour, shape, and texture descriptors.
+              BlightVision is a potato leaf blight classification system. An EfficientNetB3 deep learning model, served by a Python
+              Flask API, classifies leaf photos as Early Blight or Late Blight using transfer learning from
+              ImageNet and fine-tuning on labelled potato leaf images.
             </p>
           </div>
           {columns.map((column) => (

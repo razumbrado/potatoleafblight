@@ -7,11 +7,15 @@ services:
     plan: free
     rootDir: backend
     buildCommand: pip install -r requirements-deploy.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.8
+      - key: MODEL_RUNTIME
+        value: onnx
+      - key: ORT_THREADS
+        value: "1"
       # Allow the Vercel website (any *.vercel.app domain) to call the API.
       - key: CORS_ORIGIN_REGEX
         value: https://.*[.]vercel[.]app
