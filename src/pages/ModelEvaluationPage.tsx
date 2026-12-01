@@ -19,7 +19,6 @@ import { ChartLegend } from '@/components/analytics/ChartParts';
 import { BaselineTable } from '@/components/evaluation/BaselineTable';
 import { ConfusionMatrix } from '@/components/evaluation/ConfusionMatrix';
 import { DatasetChart } from '@/components/evaluation/DatasetChart';
-import { ResultsDiscussion } from '@/components/evaluation/ResultsDiscussion';
 import { CurveLegend, TrainingCurveChart } from '@/components/evaluation/TrainingCurveChart';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -297,8 +296,6 @@ function EvaluationContent({ evaluation, info }: { evaluation: ModelEvaluation; 
           </dl>
         </Card>
       </div>
-
-      <ResultsDiscussion evaluation={evaluation} info={info} />
     </div>
   );
 }
